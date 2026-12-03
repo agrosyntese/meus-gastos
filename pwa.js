@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   const ARTEFATO = 'https://claude.ai/artifact/9ZAQemzvGQEnkzNKzjVgoH';
+  const VERSAO = 3;
   const K = { senha: 'gs-senha', pend: 'gs-pend', env: 'gs-enviado' };
   const ls = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
@@ -92,7 +93,18 @@
   // ---------- microfone: reconhecimento de voz do próprio navegador (Chrome no Android, Safari no iPhone) ----------
   function ditado() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return null;
+    if (!SR) {
+      // navegador sem reconhecimento de voz: o botão continua aparecendo e leva ao microfone do teclado
+      return {
+        onPartial() {}, onFinal() {}, onState() {},
+        start() {
+          const t = document.getElementById('txt'); if (t) t.focus();
+          aviso('Este navegador não tem voz para apps. Toque no microfone do TECLADO e fale.');
+          const e = new Error('sem voz'); e.code = 'dismissed'; return Promise.reject(e);
+        },
+        stop() { return Promise.resolve(); },
+      };
+    }
     const cbs = { p: [], f: [], s: [] };
     const fire = (k, v) => cbs[k].forEach((cb) => { try { cb(v); } catch (e) { console.error(e); } });
     let rec = null, fimOk = null, parando = false;
@@ -186,7 +198,7 @@
     let el = document.getElementById('gs-info');
     if (!el) { el = document.createElement('p'); el.id = 'gs-info'; const nav = document.querySelector('.tabs'); nav.parentNode.insertBefore(el, nav.nextSibling); }
     const g = BASE && BASE.gerado ? new Date(BASE.gerado) : null;
-    el.textContent = g ? 'Dados do artefato de ' + g.toLocaleDateString('pt-BR') + ' às ' + g.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '. O que você lança aqui aparece na hora e vai para o artefato quando você toca em "Enviar".' : '';
+    el.textContent = g ? '[v' + VERSAO + '] Dados do artefato de ' + g.toLocaleDateString('pt-BR') + ' às ' + g.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '. O que você lança aqui aparece na hora e vai para o artefato quando você toca em "Enviar".' : '';
   }
 
   // código que o artefato entende: JSON em base64 (url)
