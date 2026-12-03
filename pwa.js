@@ -89,7 +89,46 @@
   };
   let liberar;
   const pronto = new Promise((ok) => { liberar = ok; });
-  window.claude = { use: (n) => (n === 'db' ? pronto : Promise.resolve(null)) };
+  // ---------- microfone: reconhecimento de voz do próprio navegador (Chrome no Android, Safari no iPhone) ----------
+  function ditado() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    const cbs = { p: [], f: [], s: [] };
+    const fire = (k, v) => cbs[k].forEach((cb) => { try { cb(v); } catch (e) { console.error(e); } });
+    let rec = null, fimOk = null, parando = false;
+    return {
+      onPartial(cb) { cbs.p.push(cb); }, onFinal(cb) { cbs.f.push(cb); }, onState(cb) { cbs.s.push(cb); },
+      start() {
+        return new Promise((ok, falha) => {
+          parando = false;
+          rec = new SR(); rec.lang = 'pt-BR'; rec.continuous = true; rec.interimResults = true;
+          let comecou = false;
+          rec.onstart = () => { comecou = true; fire('s', { state: 'listening' }); ok(); };
+          rec.onresult = (e) => {
+            let inter = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+              const t = e.results[i][0].transcript;
+              if (e.results[i].isFinal) fire('f', { text: t.trim() }); else inter += t;
+            }
+            fire('p', { text: inter.trim() });
+          };
+          rec.onerror = (e) => {
+            if (!comecou) { const err = new Error(e.error); err.code = (e.error === 'not-allowed' || e.error === 'service-not-allowed') ? 'not_granted' : 'dismissed'; falha(err); }
+          };
+          rec.onend = () => {
+            // o Chrome para sozinho depois de um silêncio: se você não tocou para parar, continua ouvindo
+            if (!parando && comecou) { try { rec.start(); return; } catch (_) {} }
+            fire('s', { state: 'idle', reason: parando ? 'stopped' : 'ended' });
+            if (fimOk) { fimOk(); fimOk = null; }
+          };
+          try { rec.start(); } catch (err) { falha(err); }
+        });
+      },
+      stop() { parando = true; return new Promise((ok) => { fimOk = ok; try { rec && rec.stop(); } catch (_) { ok(); } setTimeout(ok, 2500); }); },
+    };
+  }
+  const DITADO = ditado();
+  window.claude = { use: (n) => (n === 'db' ? pronto : n === 'dictation' ? Promise.resolve(DITADO) : Promise.resolve(null)) };
 
   // ---------- tela da senha, barra de envio ----------
   const css = document.createElement('style');
