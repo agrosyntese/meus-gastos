@@ -1,7 +1,7 @@
 // Guarda o app no aparelho para abrir sem internet.
 // Página e dados: tenta a internet primeiro (para pegar o que é novo) e cai no guardado se não houver sinal.
-const CACHE = 'gs-app-v3';
-const BASE = ['./', 'index.html', 'pwa.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png', 'dados.dat'];
+const CACHE = 'gs-app-v4';
+const BASE = ['./', 'index.html', 'pwa.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 const ESPERA_REDE = 4000;
 
 self.addEventListener('install', (e) => {
