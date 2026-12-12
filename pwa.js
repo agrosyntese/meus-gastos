@@ -3,7 +3,7 @@
 // e mantém uma cópia cifrada no aparelho para abrir sem internet. O que você muda num aparelho aparece no outro em segundos.
 (function () {
   'use strict';
-  const VERSAO = 4;
+  const VERSAO = 5;
   const NUVEM = { url: 'https://ptsogcovvqqyteanqmrm.supabase.co', chave: 'sb_publishable_1G4wsVWxbz5pCUzLBtC9cw_83q3G0Hu' }; // chave pública (pode ficar à vista)
   const SAL = 'meus-gastos/v1';
   const K = { senha: 'gs-senha', fila: 'gs-fila', cache: 'gs-cache' };
@@ -48,6 +48,9 @@
   let CACHE = ls.get(K.cache, { v: 0, b: {} }); // cópia cifrada da nuvem no aparelho: {v, b:{id: blob}}
   let FILA = ls.get(K.fila, []);      // mudanças ainda não salvas na nuvem: [{id, d (doc inteiro ou null = apagar), ts}]
   let ULTIMA = 0, ERRO = '';
+  // hora da última mudança feita em qualquer aparelho (vai cifrada dentro de cada item, campo _em)
+  let ALTERADO = CACHE.em || 0;
+  const marcar = (t) => { if (+t > ALTERADO) { ALTERADO = +t; CACHE.em = ALTERADO; } };
   const colSubs = [], cfgSubs = [];
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -82,15 +85,16 @@
         // 1) sobe o que foi mudado aqui
         while (FILA.length) {
           const f = FILA[0];
-          await rpc('gs_salvar', { token: TOKEN, p_id: f.id, p_blob: f.d == null ? '-' : await cifrar(f.d), p_apagado: f.d == null });
+          await rpc('gs_salvar', { token: TOKEN, p_id: f.id, p_blob: await cifrar(f.d == null ? { _em: f.ts } : Object.assign(clone(f.d), { _em: f.ts })), p_apagado: f.d == null });
+          marcar(f.ts); ls.set(K.cache, CACHE);
           FILA.shift(); ls.set(K.fila, FILA);
         }
         // 2) desce o que mudou em outro aparelho
         const linhas = await rpc('gs_ler', { token: TOKEN, desde: CACHE.v || 0 });
         let mudou = false;
         for (const l of linhas) {
-          if (l.apagado) { delete DOCS[l.id]; delete CACHE.b[l.id]; }
-          else { try { DOCS[l.id] = await abrirBlob(l.blob); CACHE.b[l.id] = l.blob; } catch (_) { continue; } }
+          if (l.apagado) { delete DOCS[l.id]; delete CACHE.b[l.id]; try { marcar((await abrirBlob(l.blob))._em || 0); } catch (_) {} }
+          else { try { DOCS[l.id] = await abrirBlob(l.blob); CACHE.b[l.id] = l.blob; marcar(DOCS[l.id]._em || 0); } catch (_) { continue; } }
           CACHE.v = Math.max(CACHE.v || 0, +l.versao); mudou = true;
         }
         if (mudou) { ls.set(K.cache, CACHE); }
@@ -221,7 +225,7 @@
       // confere a senha abrindo a cópia do aparelho (funciona sem internet)
       const ids = Object.keys(CACHE.b);
       try { await abrirBlob(CACHE.b[ids[0]]); } catch (_) { AES = null; throw new Error('Senha não confere.'); }
-      for (const id of ids) { try { DOCS[id] = await abrirBlob(CACHE.b[id]); } catch (_) {} }
+      for (const id of ids) { try { DOCS[id] = await abrirBlob(CACHE.b[id]); marcar(DOCS[id]._em || 0); } catch (_) {} }
     } else {
       try { await rpc('gs_ler', { token: k.token, desde: 0 }); }
       catch (e) { AES = null; throw new Error(e.senha ? 'Senha não confere.' : 'Sem conexão com a nuvem. Abra uma vez com internet.'); }
@@ -238,12 +242,15 @@
     if (!el && nav) { el = document.createElement('p'); el.id = 'gs-info'; nav.parentNode.insertBefore(el, nav.nextSibling); }
     if (!el) return;
     const n = FILA.length;
-    let t = '[v' + VERSAO + '] ';
+    const quando = (ms) => { const d = new Date(ms), hoje = new Date(), ontem = new Date(Date.now() - 864e5); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return d.toDateString() === hoje.toDateString() ? 'hoje às ' + h : d.toDateString() === ontem.toDateString() ? 'ontem às ' + h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' às ' + h; };
+    const ult = Math.max(ALTERADO, ...FILA.map((f) => f.ts));
+    let t = '[v' + VERSAO + '] ' + (ult ? 'Última alteração: ' + quando(ult) + ' · ' : '');
     if (ERRO && ERRO !== 'senha') t += ERRO + (n ? ' ' + n + (n > 1 ? ' mudanças ficam guardadas aqui' : ' mudança fica guardada aqui') + ' e sobem quando voltar.' : ' Mostrando a última cópia guardada.');
     else if (n) t += 'Salvando ' + n + (n > 1 ? ' mudanças…' : ' mudança…');
     else if (ULTIMA) t += 'Tudo salvo na nuvem · conferido às ' + new Date(ULTIMA).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.';
     else t += 'Abrindo…';
-    el.textContent = t;
+    el.innerHTML = t.replace(/^(\[v\d+\] )(Última alteração: [^·]+)/, '$1<b>$2</b>');
     el.className = ERRO && ERRO !== 'senha' ? 'alerta' : '';
   }
   function aviso(t) { const el = document.getElementById('toast'); if (!el) return alert(t); el.textContent = t; el.classList.add('on'); clearTimeout(aviso.h); aviso.h = setTimeout(() => el.classList.remove('on'), 3500); }
