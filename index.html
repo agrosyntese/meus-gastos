@@ -275,7 +275,9 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
       <p class="sub">Escolha a base da conta.</p>
       <div id="dBase" class="choices"></div>
       <p class="sub" style="margin:12px 0 4px">Entra algum dinheiro por mês? (deixe 0 se não entra nada)</p>
-      <input id="dRenda" class="minput" inputmode="decimal" placeholder="0,00" style="width:160px">
+      <input id="dRenda" class="minput" inputmode="decimal" placeholder="0,00" style="width:130px">
+      <span class="sub" style="white-space:nowrap">de <input type="month" id="dRendaDe" class="minput" style="width:150px;text-align:left"> até <input type="month" id="dRendaAte" class="minput" style="width:150px;text-align:left"></span>
+      <p class="sub" style="margin:2px 0 0;font-size:13px">Deixe as datas em branco se for para sempre.</p>
       <p class="sub" style="margin:12px 0 4px">Gasto extra que ainda vai sair (ex.: tablet, contadora)</p>
       <div id="dExtra"></div>
       <button class="btn" id="dExtraAdd" style="margin-top:6px">+ Adicionar gasto extra</button>
@@ -305,7 +307,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="pwa.js?v=9"></script>
+<script src="pwa.js?v=10"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -330,13 +332,14 @@ const DEF_FIXAS=[
   {d:'Celular (Claro)',c:'Contas da casa',v:62.90,dia:20,f:'Débito automático'},
   {d:'Fatura cartão BB',c:'Cartão de crédito',v:311.14,dia:10,f:'Débito automático'},
   {d:'Fatura cartão Nubank',c:'Cartão de crédito',v:200.90,dia:18,f:'Pix'},
-  {d:'Contadora',c:'Impostos e contadora',v:405,dia:10,f:'Pix'},
+  {d:'Contadora',c:'Impostos e contadora',v:405,dia:10,f:'Pix',ini:'2027-03'},
   {d:'Mercado (meta do mês)',c:'Mercado',v:800,dia:28,f:'Débito'},
   {d:'Ração do cachorro',c:'Pet (cachorro)',v:269.80,dia:3,f:'Pix',cada:2,ini:'2026-12'}];
 let FIXAS=DEF_FIXAS.map(x=>({...x}));
 const porMes=x=>(x.v||0)/Math.max(1,x.cada||1);
 const mesesEntre=(a,b)=>{const[ya,ma]=a.split('-').map(Number),[yb,mb]=b.split('-').map(Number);return (yb-ya)*12+(mb-ma)};
-const vence=(x,k)=>!(x.cada>1)||!x.ini||((mesesEntre(x.ini,k)%x.cada)+x.cada)%x.cada===0;
+// conta fixa só vence a partir do mês "ini" (se tiver) e, se for de tantos em tantos meses, nos meses certos
+const vence=(x,k)=>!(x.ini&&k<x.ini)&&(!(x.cada>1)||!x.ini||((mesesEntre(x.ini,k)%x.cada)+x.cada)%x.cada===0);
 const CADA=[[1,'todo mês'],[2,'a cada 2 meses'],[3,'a cada 3 meses'],[6,'a cada 6 meses'],[12,'1 vez por ano']];
 let cfgDraft=null,cfgDoc=null,cfgVer=0;
 
@@ -729,15 +732,15 @@ $('cfgAdd').onclick=()=>{startCfg();cfgDraft.fixas.push({d:'Nova conta',c:'Outro
 $('cfgReset').onclick=()=>{if(!confirm('Voltar as metas e as contas fixas para os valores padrão? (Só muda de verdade quando você salvar.)'))return;cfgDraft={meta:{...DEF_META},fixas:DEF_FIXAS.map(x=>({...x}))};renderCfg();$('cfgMsg').textContent='Alterações não salvas.'};
 $('cfgSave').onclick=async()=>{
   if(!cfgDoc){toast('O banco ainda não carregou.');return}
-  const fixas=cfgDraft.fixas.filter(x=>x.d.trim()).map(x=>({d:x.d.trim().slice(0,60),c:x.c,v:x.v||0,dia:x.dia||10,f:x.f,...(x.cada>1?{cada:x.cada,ini:x.ini||realYM()}:{})}));
+  const fixas=cfgDraft.fixas.filter(x=>x.d.trim()).map(x=>({d:x.d.trim().slice(0,60),c:x.c,v:x.v||0,dia:x.dia||10,f:x.f,...(x.cada>1?{cada:x.cada,ini:x.ini||realYM()}:x.ini?{ini:x.ini}:{})}));
   try{await cfgDoc.set({meta:cfgDraft.meta,fixas,din:DIN,ts:Date.now()});$('cfgMsg').textContent='Salvo.';toast('Metas e contas fixas salvas.')}
   catch(err){toast('Não consegui salvar: '+(err&&err.message||'erro'))}
 };
 function applyCfg(v){
   META=v&&v.meta&&typeof v.meta==='object'?Object.fromEntries(Object.entries(v.meta).filter(([k,x])=>CATS.saida.includes(k)&&typeof x==='number')):{...DEF_META};
   if(!dinDirty){const d=v&&v.din&&typeof v.din==='object'?v.din:null;
-    DIN=d?{cdi:d.cdi==null?13.65:+d.cdi||0,ir:d.ir==null?17.5:+d.ir||0,contas:Array.isArray(d.contas)?d.contas.map(c=>({n:String(c.n??''),v:+c.v||0,cdi:c.cdi==null?cdiPad(c.n):+c.cdi||0})):[],data:/^\d{4}-\d\d-\d\d$/.test(d.data||'')?d.data:'',base:['media','metas','fixas','manual'].includes(d.base)?d.base:'media',manual:+d.manual||0,renda:+d.renda||0,extras:Array.isArray(d.extras)?d.extras.map(x=>({n:String(x.n??''),v:+x.v||0})):[]}:JSON.parse(JSON.stringify(DEF_DIN));}
-  FIXAS=v&&Array.isArray(v.fixas)?v.fixas.map(x=>({d:String(x.d??''),c:CATS.saida.includes(x.c)?x.c:'Outros',v:+x.v||0,dia:+x.dia||10,f:FORMAS.includes(x.f)?x.f:'Pix',...(+x.cada>1?{cada:+x.cada,ini:/^\d{4}-\d\d$/.test(x.ini||'')?x.ini:realYM()}:{})})):DEF_FIXAS.map(x=>({...x}));
+    DIN=d?{cdi:d.cdi==null?13.65:+d.cdi||0,ir:d.ir==null?17.5:+d.ir||0,contas:Array.isArray(d.contas)?d.contas.map(c=>({n:String(c.n??''),v:+c.v||0,cdi:c.cdi==null?cdiPad(c.n):+c.cdi||0})):[],data:/^\d{4}-\d\d-\d\d$/.test(d.data||'')?d.data:'',base:['media','metas','fixas','manual'].includes(d.base)?d.base:'media',manual:+d.manual||0,renda:+d.renda||0,rendaDe:/^\d{4}-\d\d$/.test(d.rendaDe||'')?d.rendaDe:'',rendaAte:/^\d{4}-\d\d$/.test(d.rendaAte||'')?d.rendaAte:'',extras:Array.isArray(d.extras)?d.extras.map(x=>({n:String(x.n??''),v:+x.v||0,de:x.de||'',ate:x.ate||''})):[]}:JSON.parse(JSON.stringify(DEF_DIN));}
+  FIXAS=v&&Array.isArray(v.fixas)?v.fixas.map(x=>({d:String(x.d??''),c:CATS.saida.includes(x.c)?x.c:'Outros',v:+x.v||0,dia:+x.dia||10,f:FORMAS.includes(x.f)?x.f:'Pix',...(+x.cada>1?{cada:+x.cada,ini:/^\d{4}-\d\d$/.test(x.ini||'')?x.ini:realYM()}:/^\d{4}-\d\d$/.test(x.ini||'')?{ini:x.ini}:{})})):DEF_FIXAS.map(x=>({...x}));
   render();if(tab==='cfg'&&!$('cfgMsg').textContent.startsWith('Alterações')){cfgDraft=null;renderCfg()}
 }
 addEventListener('resize',()=>{if(tab==='ano')drawChart([...Array(12)].map((_,i)=>sums(monthRows(Y+'-'+pad(i+1)))))});
@@ -850,17 +853,22 @@ function projetar(){
   const total=informado-mv.saiu+mv.entrou+rendeu0;
   const fimMes=realYM()+'-31';
   const pend=rows.filter(r=>r.t==='saida'&&!isCard(r)&&!r.p&&r.dt&&r.dt<=fimMes).reduce((a,r)=>a+r.v,0);
-  const extra=DIN.extras.reduce((a,x)=>a+(+x.v||0),0);
-  const c=custo(),liq=c-(+DIN.renda||0);
+  // gasto extra pode valer só por um período (de/até, mês AAAA-MM): fora dele não conta
+  const hojeYM=realYM(),extraAtivo=x=>(!x.de||hojeYM>=x.de)&&(!x.ate||hojeYM<=x.ate);
+  const extra=DIN.extras.filter(extraAtivo).reduce((a,x)=>a+(+x.v||0),0);
+  const rendaEm=(y,m)=>{const k=y+'-'+pad(m+1);return (!DIN.rendaDe||k>=DIN.rendaDe)&&(!DIN.rendaAte||k<=DIN.rendaAte)?(+DIN.renda||0):0};
+  const c=custo(),liq=c-(DIN.rendaAte?0:(+DIN.renda||0));
   let s=total-pend-extra;const pts=[];const n=new Date();let y=n.getFullYear(),m=n.getMonth();
   const start=s,tx=taxaMes(),rendeHoje=Math.max(0,total)*tx;let meses=null,rendeu=0;
   // sem render, para comparar
-  const mesesSem=liq<=0?Infinity:Math.max(0,start)/liq;
-  if(liq<=0||(start>0&&start*tx>=liq))return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity,tx,rendeHoje,rendeu,mesesSem,rendeu0};
-  for(let i=1;i<=60;i++){m++;if(m>11){m=0;y++}
-    const prev=s;const r=s>0?s*tx:0;rendeu+=r;s=s+r-liq;pts.push({y,m,s});
-    if(s<0){meses=i-1+Math.max(0,prev+r)/liq;break}}
-  if(meses==null)meses=60;
+  const simular=(t,guarda)=>{let ss=start,yy=y,mm=m,ren=0;
+    for(let i=1;i<=60;i++){mm++;if(mm>11){mm=0;yy++}
+      const sai=c-rendaEm(yy,mm),prev=ss,r=ss>0?ss*t:0;ren+=r;ss=ss+r-sai;if(guarda)pts.push({y:yy,m:mm,s:ss});
+      if(ss<0)return {meses:i-1+(sai>0?Math.max(0,prev+r)/sai:0),ren};}
+    return {meses:60,ren}};
+  if(liq<=0||(start>0&&start*tx>=liq))return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity,tx,rendeHoje,rendeu,mesesSem:liq<=0?Infinity:simular(0).meses,rendeu0};
+  const sim=simular(tx,true);meses=sim.meses;rendeu=sim.ren;
+  const mesesSem=simular(0).meses;
   return {total,informado,mv,pend,extra,c,liq,start,pts,meses,tx,rendeHoje,rendeu,mesesSem,rendeu0};
 }
 function fimTxt(p){
@@ -880,7 +888,7 @@ function renderRunway(){
 function dinTop(p){
   const f=fimTxt(p);
   $('dEnd').textContent=p.informado?f.big:'—';$('dEnd').className='big'+(p.meses<3?' low':'');
-  $('dEndS').textContent=p.informado?`${f.small} Hoje você tem ${brl(p.total)}. Ainda faltam pagar ${brl(p.pend)} deste mês${p.extra?' e '+brl(p.extra)+' de gastos extras':''}. Sai uns ${brl(p.c)} por mês${DIN.renda?' e entra '+brl(DIN.renda):''}.${p.tx>0?` Com o CDI, o dinheiro rende uns ${brl(p.rendeHoje)} este mês (já sem IR)${p.meses!==Infinity&&p.mesesSem!==Infinity?`, e até acabar rende uns ${brl(p.rendeu)} no total. Sem render, duraria até ${(()=>{const q=fimTxt(Object.assign({},p,{meses:p.mesesSem}));return q.big.toLowerCase()})()}`:''}.`:''}`:'Coloque abaixo quanto você tem na conta e nas caixinhas.';
+  $('dEndS').textContent=p.informado?`${f.small} Hoje você tem ${brl(p.total)}. Ainda faltam pagar ${brl(p.pend)} deste mês${p.extra?' e '+brl(p.extra)+' de gastos extras':''}. Sai uns ${brl(p.c)} por mês${DIN.renda?' e entra '+brl(DIN.renda)+(DIN.rendaDe||DIN.rendaAte?' por mês'+(DIN.rendaDe?' de '+MES3[+DIN.rendaDe.slice(5)-1].toLowerCase()+'/'+DIN.rendaDe.slice(2,4):'')+(DIN.rendaAte?' até '+MES3[+DIN.rendaAte.slice(5)-1].toLowerCase()+'/'+DIN.rendaAte.slice(2,4):''):''):''}.${p.tx>0?` Com o CDI, o dinheiro rende uns ${brl(p.rendeHoje)} este mês (já sem IR)${p.meses!==Infinity&&p.mesesSem!==Infinity?`, e até acabar rende uns ${brl(p.rendeu)} no total. Sem render, duraria até ${(()=>{const q=fimTxt(Object.assign({},p,{meses:p.mesesSem}));return q.big.toLowerCase()})()}`:''}.`:''}`:'Coloque abaixo quanto você tem na conta e nas caixinhas.';
   const ano=p.tx?(Math.pow(1+p.tx,12)-1)*100:0;
   $('dRend').textContent=p.informado?(p.tx>0?`Hoje rende uns ${brl(p.rendeHoje)} por mês (${(p.tx*100).toLocaleString('pt-BR',{maximumFractionDigits:2})}% ao mês, ${ano.toLocaleString('pt-BR',{maximumFractionDigits:1})}% ao ano, já sem IR).`:'Sem rendimento: coloque o "% CDI" das contas que rendem.'):'';
   const dd=DIN.data?DIN.data.split('-').reverse().join('/'):'';
@@ -893,10 +901,10 @@ function renderDin(){
   $('dTot').textContent='Total: '+brl(p.total);
   $('dDate').value=DIN.data||'';
   $('dBase').innerHTML=bases().map(b=>`<label class="choice${b.k===DIN.base?' on':''}"><input type="radio" name="base" value="${b.k}"${b.k===DIN.base?' checked':''}><span class="t">${esc(b.t)}</span><span class="a">${b.k==='manual'?`<input class="minput" id="dManual" inputmode="decimal" value="${esc(fmtN(DIN.manual||0))}" aria-label="Valor por mês">`:esc(brl(b.v))}</span><span class="d">${b.k==='manual'?'Para testar outro valor, por exemplo um mês mais apertado.':esc(b.d)}</span></label>`).join('');
-  $('dRenda').value=DIN.renda?fmtN(DIN.renda):'';
+  $('dRenda').value=DIN.renda?fmtN(DIN.renda):'';$('dRendaDe').value=DIN.rendaDe||'';$('dRendaAte').value=DIN.rendaAte||'';
   if(document.activeElement!==$('dCdi'))$('dCdi').value=String(+DIN.cdi||0).replace('.',',');
   if(document.activeElement!==$('dIr'))$('dIr').value=String(+DIN.ir||0).replace('.',',');
-  $('dExtra').innerHTML=DIN.extras.map((x,i)=>`<div class="acc" data-i="${i}"><input data-k="n" value="${esc(x.n)}" aria-label="Gasto extra"><input class="r" data-k="v" inputmode="decimal" value="${esc(fmtN(+x.v||0))}" aria-label="Valor"><button class="ic" data-k="rm" title="Tirar">✕</button></div>`).join('');
+  $('dExtra').innerHTML=DIN.extras.map((x,i)=>`<div class="acc" data-i="${i}"><input data-k="n" value="${esc(x.n)}" aria-label="Gasto extra"><input class="r" data-k="v" inputmode="decimal" value="${esc(fmtN(+x.v||0))}" aria-label="Valor"${x.de||x.ate?` title="Conta ${x.de?'de '+esc(x.de.split('-').reverse().join('/')):''} ${x.ate?'até '+esc(x.ate.split('-').reverse().join('/')):''}"`:''}><button class="ic" data-k="rm" title="Tirar">✕</button></div>`).join('');
   dinTop(p);
 }
 function drawDin(p){
@@ -926,6 +934,8 @@ $('dDate').onchange=e=>{DIN.data=e.target.value;dinChanged()};
 $('dBase').addEventListener('change',e=>{if(e.target.name==='base'){DIN.base=e.target.value;dinChanged();renderDin()}});
 $('dBase').addEventListener('input',e=>{if(e.target.id==='dManual'){DIN.manual=num(e.target.value)||0;dinChanged()}});
 $('dRenda').addEventListener('input',e=>{DIN.renda=num(e.target.value)||0;dinChanged()});
+$('dRendaDe').onchange=e=>{DIN.rendaDe=e.target.value||'';dinChanged()};
+$('dRendaAte').onchange=e=>{DIN.rendaAte=e.target.value||'';dinChanged()};
 $('dExtra').addEventListener('input',e=>{const r=e.target.closest('.acc');if(!r)return;const x=DIN.extras[+r.dataset.i];if(e.target.dataset.k==='v')x.v=num(e.target.value)||0;else x.n=e.target.value;dinChanged()});
 $('dExtra').addEventListener('click',e=>{if(e.target.dataset.k!=='rm')return;DIN.extras.splice(+e.target.closest('.acc').dataset.i,1);dinChanged();renderDin()});
 $('dExtraAdd').onclick=()=>{DIN.extras.push({n:'Gasto extra',v:0});dinChanged();renderDin()};
@@ -933,7 +943,7 @@ $('runway').onclick=()=>document.querySelector('.tab[data-t="din"]').click();
 $('dSave').onclick=()=>{clearTimeout(dinT);saveDin(true)};
 async function saveDin(loud){
   if(!cfgDoc){$('dMsg').textContent='Não salvou: o banco não carregou. Abra o app pelo Claude.';if(loud)toast('O banco ainda não carregou.');return}
-  const din={cdi:+DIN.cdi||0,ir:+DIN.ir||0,contas:DIN.contas.filter(c=>c.n.trim()).map(c=>({n:c.n.trim().slice(0,40),v:+c.v||0,cdi:+c.cdi||0})),data:DIN.data||'',base:DIN.base,manual:+DIN.manual||0,renda:+DIN.renda||0,extras:DIN.extras.filter(x=>x.n.trim()).map(x=>({n:x.n.trim().slice(0,40),v:+x.v||0}))};
+  const din={cdi:+DIN.cdi||0,ir:+DIN.ir||0,contas:DIN.contas.filter(c=>c.n.trim()).map(c=>({n:c.n.trim().slice(0,40),v:+c.v||0,cdi:+c.cdi||0})),data:DIN.data||'',base:DIN.base,manual:+DIN.manual||0,renda:+DIN.renda||0,rendaDe:DIN.rendaDe||'',rendaAte:DIN.rendaAte||'',extras:DIN.extras.filter(x=>x.n.trim()).map(x=>Object.assign({n:x.n.trim().slice(0,60),v:+x.v||0},x.de?{de:x.de}:{},x.ate?{ate:x.ate}:{}))};
   try{await cfgDoc.set({meta:META,fixas:FIXAS,din,ts:Date.now()});dinDirty=false;$('dMsg').textContent='Salvo automaticamente.';if(loud)toast('Saldo salvo.')}
   catch(err){$('dMsg').textContent='Não consegui salvar ('+(err&&(err.code||err.message)||'erro')+').';toast('Não consegui salvar o saldo.')}
 }
