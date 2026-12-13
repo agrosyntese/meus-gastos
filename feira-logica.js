@@ -173,6 +173,7 @@
     const prec = precisa(plano, receitas, ciclo === 'semana' ? { semana } : null);
     const linhas = [];
     const usados = new Set();
+    const alvo = {}; // id -> quanto precisa ter (na base do item)
     for (const p of Object.values(prec)) {
       const item = p.id && cat[p.id];
       if (!item) {
@@ -185,18 +186,33 @@
         linhas.push({ id: item.id, n: item.n, q: Math.round(p.q), base: p.base, emb: 0, onde: lugar(item), cat: item.cat, conferir: true });
         continue;
       }
+      alvo[item.id] = (alvo[item.id] || 0) + p.q;
+    }
+    // lista de sempre ("mes" = embalagens compradas todo mês): na compra do mês vale o maior entre ela e os pratos
+    if (ciclo === 'mes') {
+      for (const item of catalogo || []) {
+        if (item.modo === 'nivel' || !(+item.mes > 0)) continue;
+        alvo[item.id] = Math.max(alvo[item.id] || 0, +item.mes * (item.emb || 1));
+      }
+    }
+    for (const [id, quer] of Object.entries(alvo)) {
+      const item = cat[id];
       const tem = (emCasa[item.id] && +emCasa[item.id].q) || 0;
-      const falta = Math.max(0, p.q - tem);
+      const falta = Math.max(0, quer - tem);
       if (falta <= 0) continue;
       const emb = item.emb ? Math.ceil(falta / item.emb) : 0;
       linhas.push({ id: item.id, n: item.n, q: item.emb ? emb * item.emb : Math.round(falta), base: item.base, emb, onde: lugar(item), cat: item.cat });
     }
-    // itens de nível (temperos, óleo…): nunca pela quantidade da receita, só 1 embalagem quando falta
+    // itens de nível (temperos, limpeza…): nunca pela quantidade da receita; compra quando falta
+    // (o de sempre, ou 1 embalagem). Com lista de sempre, só não compra se está "muito".
     for (const item of catalogo || []) {
-      if (item.modo !== 'nivel' || item.ciclo !== ciclo) continue;
+      if (item.modo !== 'nivel') continue;
+      const sempre = ciclo === 'mes' && +item.mes > 0 ? +item.mes : 0;
+      if (item.ciclo !== ciclo && !sempre) continue;
       const c = emCasa[item.id];
-      const comprar = c ? c.nivel === 'pouco' || c.nivel === 'acabou' : usados.has(item.id);
-      if (comprar) linhas.push({ id: item.id, n: item.n, q: item.emb || 0, base: item.base, emb: 1, onde: lugar(item), cat: item.cat });
+      const comprar = sempre ? !(c && c.nivel === 'muito') : c ? c.nivel === 'pouco' || c.nivel === 'acabou' : usados.has(item.id);
+      const n = sempre || 1;
+      if (comprar) linhas.push({ id: item.id, n: item.n, q: (item.emb || 0) * n, base: item.base, emb: n, onde: lugar(item), cat: item.cat });
     }
     ordenar(linhas);
     return { feira: linhas.filter((l) => l.onde !== 'online'), online: linhas.filter((l) => l.onde === 'online') };

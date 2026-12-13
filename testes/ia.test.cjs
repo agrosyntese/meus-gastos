@@ -151,3 +151,12 @@ test('lerSobra manda o tamanho da embalagem e pede o total que tem em casa', asy
   assert.match(msg, /quanto tem em casa agora/i);
   assert.match(msg, /comprei dois pacotes/);
 });
+
+test('a IA sabe da lista de sempre: a meta do mês também paga ela', async () => {
+  const catalogo = [...CAT, { id: 'pasta', n: 'Pasta de dente', base: 'un', modo: 'nivel', emb: 1, ciclo: 'mes', cat: 'higiene', mes: 2 }];
+  const c = IA.contexto({ objetivo: 'mais barato', casa: {}, catalogo, receitas: [], precos: { pasta: 6.5 }, metaMercado: 800 });
+  assert.deepEqual(c.sempre, [{ id: 'pasta', n: 'Pasta de dente', mes: 2, cat: 'higiene' }]);
+  const f = falso([BOM]);
+  await cliente(f).planejarMes(c);
+  assert.match(f.pedidos[0].corpo.messages[1].content, /lista de sempre/i);
+});

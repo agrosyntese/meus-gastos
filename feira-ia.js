@@ -14,7 +14,7 @@
     'Ingredientes por porção (1 pessoa), com quantidade numérica e base "g", "ml" ou "un". Quando o ingrediente estiver no catálogo, use o "id" dele e a mesma base.',
     'Temperos, sal e óleo: quantidades pequenas e realistas por porção.',
     'Para cada semana, escreva um roteiro do dia de cozinhar em passos curtos e na ordem certa (o que vai primeiro ao fogo, o que fazer enquanto assa, como dividir nos potes).',
-    'Respeite o objetivo e tente caber na meta de gasto do mês com mercado (em reais).',
+    'Respeite o objetivo e tente caber na meta de gasto do mês com mercado (em reais). A meta também paga a lista de sempre ("sempre": higiene, limpeza e o que a pessoa compra todo mês, com "mes" = embalagens por mês e o preço em "precos" quando houver): deixe espaço para ela e use nas receitas o que já tem em casa.',
     'Pode reaproveitar receitas já salvas citando o "id" delas no plano, sem repeti-las em "receitas".',
   ].join('\n- ');
 
@@ -29,6 +29,7 @@
       receitas: (receitas || []).filter((r) => r && r.ing && r.ing.length).map((r) => ({ id: r.id, nome: r.nome, congela: r.congela !== false })),
       precos: precos || {},
       metaMercado: +metaMercado || 0,
+      sempre: (catalogo || []).filter((i) => +i.mes > 0).map((i) => ({ id: i.id, n: i.n, mes: +i.mes, cat: i.cat })),
     };
   }
 

@@ -79,3 +79,32 @@ test('compra de linha "conferir" (unidade diferente) não mexe no que tem em cas
   const sem = L.entrarCompra(casa, { itens: [{ id: 'ovo', n: 'Ovo', q: 700, base: 'g' }] }, CAT);
   assert.deepEqual(sem.itens.ovo, { q: 6 }, 'base diferente da do item também fica de fora');
 });
+
+// ---------- lista de sempre: "mes" = quantas embalagens a pessoa compra todo mês ----------
+const comSempre = (mudar, novos = []) => [...CAT.map((i) => (mudar[i.id] ? { ...i, ...mudar[i.id] } : i)), ...novos];
+
+test('lista de sempre: item que nenhum prato usa entra na compra do mês, menos o que tem em casa', () => {
+  const catalogo = comSempre({}, [{ id: 'sardinha', n: 'Sardinha', base: 'un', modo: 'qtd', emb: 1, ciclo: 'mes', onde: 'mercado', cat: 'mercearia', mes: 6 }]);
+  const casa = { itens: { ...CASA.itens, sardinha: { q: 2 } } };
+  assert.deepEqual(pick(L.montarLista({ ...base, catalogo, casa, ciclo: 'mes' }).feira, 'sardinha'), { id: 'sardinha', q: 4, emb: 4, onde: 'mercado' });
+});
+
+test('lista de sempre: vale o maior entre o que os pratos pedem e o de sempre', () => {
+  const l = L.montarLista({ ...base, catalogo: comSempre({ arroz: { mes: 2 } }), ciclo: 'mes' }); // sempre 4000, pratos 1600, casa 500
+  assert.deepEqual(pick(l.feira, 'arroz'), { id: 'arroz', q: 4000, emb: 2, onde: 'mercado' });
+  const l2 = L.montarLista({ ...base, catalogo: comSempre({ frango: { mes: 1 } }), ciclo: 'mes' }); // pratos 3800 > sempre 1000
+  assert.deepEqual(pick(l2.feira, 'frango'), { id: 'frango', q: 4000, emb: 4, onde: 'mercado' });
+});
+
+test('lista de sempre: tempero e limpeza compram o de sempre quando não tem "muito"', () => {
+  const l = L.montarLista({ ...base, catalogo: comSempre({ oleo: { mes: 2 }, sal: { mes: 2 }, cafe: { mes: 3 } }), ciclo: 'mes' });
+  assert.deepEqual(pick(l.feira, 'oleo'), { id: 'oleo', q: 1800, emb: 2, onde: 'mercado' }); // pouco → 2 embalagens
+  assert.equal(pick(l.feira, 'sal'), undefined);                                              // muito → não compra
+  assert.deepEqual(pick(l.feira, 'cafe'), { id: 'cafe', q: 1500, emb: 3, onde: 'mercado' }); // sem contagem → o de sempre
+});
+
+test('lista de sempre: item da semana com quantidade de sempre entra só na compra do mês', () => {
+  const catalogo = comSempre({}, [{ id: 'pao', n: 'Pão de forma', base: 'un', modo: 'qtd', emb: 1, ciclo: 'semana', onde: 'mercado', cat: 'padaria', mes: 3 }]);
+  assert.deepEqual(pick(L.montarLista({ ...base, catalogo, ciclo: 'mes' }).feira, 'pao'), { id: 'pao', q: 3, emb: 3, onde: 'mercado' });
+  assert.equal(pick(L.montarLista({ ...base, catalogo, ciclo: 'semana', semana: 0 }).feira, 'pao'), undefined);
+});

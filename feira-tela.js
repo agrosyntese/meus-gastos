@@ -78,7 +78,7 @@
       '.fe-tag.pouco{background:#fff1d6;color:#8a5a00}.fe-tag.acabou{background:#ffe1db;color:var(--coralink)}.fe-tag.muito{background:var(--lime);color:var(--g)}',
       '.fe-tag.congelador{background:#e3eefc;color:#1d4f91}.fe-tag.geladeira{background:var(--lime);color:var(--g)}',
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
-      '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
+      '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '.fe-grupo{font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}',
       '.fe-cfg label{display:block;font-size:14px;color:var(--mut);margin-top:10px}.fe-cfg .fe-in{width:100%;margin-top:4px}',
     ].join('\n');
@@ -128,7 +128,7 @@
         // no Editar: dá para mudar o nome do item e o jeito de contar (quantidade ou muito/pouco/acabou)
         h += '<div class="fe-row fe-ed"><span class="fe-novo"><input class="fe-in" data-i="' + i + '" data-k="nome" value="' + esc(l.n) + '" aria-label="Nome do item">' +
           '<select class="fe-in" data-i="' + i + '" data-k="modo" aria-label="Como contar ' + esc(l.n) + '"><option value="qtd"' + (item.modo !== 'nivel' ? ' selected' : '') + '>Quantidade</option><option value="nivel"' + (item.modo === 'nivel' ? ' selected' : '') + '>Muito/pouco/acabou</option></select>' +
-          ctl + '</span><button class="fe-x" data-del="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button></div>';
+          ctl + campoMes('data-i="' + i + '" data-k="mes"', item0, l.mes) + '</span><button class="fe-x" data-del="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button></div>';
         return;
       }
       h += '<div class="fe-row"><span class="nm">' + esc(l.n) + (l.texto ? '<small>você disse: "' + esc(l.texto) + '"' + (l.q == null && item.modo !== 'nivel' ? ' — diga a quantidade' : '') + '</small>' : '') + '</span>' + ctl +
@@ -246,7 +246,7 @@
     cat().slice().sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((item) => {
       const v = itens[item.id];
       if (!v) return;
-      rasc.linhas.push({ id: item.id, n: item.n, q: typeof v.q === 'number' ? v.q : null, nivel: v.nivel });
+      rasc.linhas.push({ id: item.id, n: item.n, q: typeof v.q === 'number' ? v.q : null, nivel: v.nivel, mes: item.mes || 0 });
     });
     if (semDesenhar !== true) desenhar();
   }
@@ -290,6 +290,7 @@
         const noCat = catalogo.find((i) => i.id === l.id);
         const nome = String(l.n || '').trim().replace(/^./, (c) => c.toUpperCase());
         if (noCat && (noCat.n !== nome || noCat.modo !== modo)) { noCat.n = nome; noCat.modo = modo; mudouCat = true; }
+        if (noCat && rasc.editando && (+noCat.mes || 0) !== (+l.mes || 0)) { if (+l.mes > 0) noCat.mes = +l.mes; else delete noCat.mes; mudouCat = true; }
       }
       if (mudouCat) await salvarDoc('catalogo', { itens: catalogo });
       // edição troca a lista inteira (o que foi tirado sai); contagem nova só soma/atualiza os itens falados
@@ -627,7 +628,7 @@
     const cons = L.consumo(E.historico, cat());
     const grupos = {};
     cat().forEach((it) => { (grupos[it.cat || 'outros'] = grupos[it.cat || 'outros'] || []).push(it); });
-    let h = '<div class="card"><h3>Preços e consumo</h3><p class="sub">Últimos preços pagos em cada lugar e quanto você usa. Mude "onde compro" quando valer a pena; a próxima lista já segue o lugar mais barato que você pagou.</p>';
+    let h = '<div class="card"><h3>Itens, preços e lista de sempre</h3><p class="sub">Em "todo mês", diga quantas embalagens você compra sempre: a compra do mês já pede isso, descontando o que tem em casa. Ao lado, o último preço pago em cada lugar e onde você compra.</p>';
     if (!cat().length) return h + '<p class="sub">O catálogo ainda está vazio.</p></div>';
     Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt')).forEach((g) => {
       h += '<div class="fe-grupo">' + esc(g) + '</div>';
@@ -641,10 +642,26 @@
         const barato = L.lugarMaisBarato(E.historico, it.id);
         h += '<div class="fe-row"><span class="nm">' + esc(it.n) + (barato ? ' <span class="fe-tag muito">mais barato ' + (barato === 'online' ? 'online' : 'no mercado') + '</span>' : '') +
           '<small>' + esc(partes.join(' · ') || 'sem preço ainda') + '</small></span>' +
+          campoMes('data-mes="' + esc(it.id) + '"', it) +
           '<select class="fe-in" data-onde="' + esc(it.id) + '" aria-label="Onde compro ' + esc(it.n) + '"><option value="mercado"' + (it.onde !== 'online' ? ' selected' : '') + '>Mercado</option><option value="online"' + (it.onde === 'online' ? ' selected' : '') + '>Online</option></select></div>';
       });
     });
     return h + '</div>';
+  }
+  // "compro todo mês": quantas embalagens (ou unidades) entram sempre na compra do mês
+  function campoMes(attr, it, valor) {
+    const v = valor !== undefined ? valor : it.mes;
+    const und = it.emb ? 'emb. de ' + fmtQ(it.emb, it.base) : 'un';
+    return '<label class="fe-mes"><input class="fe-in" type="number" inputmode="numeric" min="0" step="1" ' + attr + ' value="' + (+v > 0 ? +v : '') + '" placeholder="0" aria-label="Compro todo mês de ' + esc(it.n) + '"><small>todo mês · ' + esc(und) + '</small></label>';
+  }
+  async function mudarMes(t) {
+    const catalogo = clone(cat());
+    const it = catalogo.find((i) => i.id === t.dataset.mes);
+    if (!it) return;
+    const n = Math.max(0, Math.round(+String(t.value).replace(',', '.') || 0));
+    if (n) it.mes = n; else delete it.mes;
+    await salvarDoc('catalogo', { itens: catalogo });
+    toast(it.n + (n ? ': ' + n + ' todo mês.' : ': fora da lista de sempre.'));
   }
   async function mudarOnde(t) {
     const catalogo = clone(cat());
@@ -703,6 +720,7 @@
       if (t.dataset.i != null && rasc) {
         const l = rasc.linhas[+t.dataset.i], item = Object.assign({}, itemDe(l.id), { modo: modoDe(l) });
         if (t.dataset.k === 'nome') { l.n = t.value; return; }
+        if (t.dataset.k === 'mes') { l.mes = Math.max(0, Math.round(+String(t.value).replace(',', '.') || 0)); return; }
         if (t.dataset.k === 'modo') { l.modo = t.value; if (t.value === 'nivel') { l.q = null; } else { l.nivel = undefined; } desenhar(); return; }
         if (t.dataset.k === 'nivel') l.nivel = t.value;
         else {
@@ -723,6 +741,7 @@
       }
       if ((t.dataset.li != null || t.dataset.lp != null) && E.lista) mudarLinha(t);
       if (t.dataset.onde) mudarOnde(t);
+      if (t.dataset.mes) mudarMes(t);
     });
     sec.addEventListener('input', (e) => { if (e.target.id === 'feTxt') { rasc = rasc || null; } });
   }
