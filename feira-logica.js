@@ -197,7 +197,116 @@
     return nova;
   }
 
-  const L = { normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra };
+  // ---------- regra do cardápio ----------
+  const DIAS = 7, SEMANAS = 4, MAX_VEZES = 4;
+
+  function validarPlano(plano, receitas) {
+    const erros = [];
+    const nome = {};
+    (receitas || []).forEach((r) => { nome[r.id] = r.nome; });
+    const sem = (plano && plano.semanas) || [];
+    if (sem.length !== SEMANAS) erros.push('O plano precisa de ' + SEMANAS + ' semanas (veio com ' + sem.length + ').');
+    let anterior = null;
+    sem.forEach((s, w) => {
+      const S = 'Semana ' + (w + 1);
+      const dias = (s && s.dias) || [];
+      if (dias.length !== DIAS) { erros.push(S + ': precisa de 7 dias (veio com ' + dias.length + ').'); anterior = null; return; }
+      const seq = [];
+      dias.forEach((d, i) => {
+        for (const ref of [d.almoco, d.janta]) if (!nome[ref]) erros.push(S + ', dia ' + (i + 1) + ': receita desconhecida (' + ref + ').');
+        if (d.almoco === d.janta) erros.push(S + ', dia ' + (i + 1) + ': almoço e janta iguais (' + (nome[d.almoco] || d.almoco) + ').');
+        seq.push(d.almoco, d.janta);
+      });
+      for (let i = 1; i + 1 < seq.length; i += 2) {
+        if (seq[i] === seq[i + 1]) erros.push(S + ', dia ' + ((i + 1) / 2 + 1) + ': refeições seguidas iguais (' + (nome[seq[i]] || seq[i]) + ').');
+      }
+      const vezes = {};
+      seq.forEach((r) => { vezes[r] = (vezes[r] || 0) + 1; });
+      for (const [r, n] of Object.entries(vezes)) if (n > MAX_VEZES) erros.push(S + ': ' + (nome[r] || r) + ' aparece ' + n + ' vezes (máximo ' + MAX_VEZES + ').');
+      if (anterior) {
+        for (const r of Object.keys(vezes)) if (anterior.has(r)) erros.push(S + ' repete ' + (nome[r] || r) + ' da semana ' + w + '.');
+      }
+      anterior = new Set(seq);
+    });
+    return { ok: erros.length === 0, erros };
+  }
+
+  const geladeiraOuCongelador = (dia) => (dia <= 2 ? 'geladeira' : 'congelador');
+
+  // Monta o mês sem IA, com receitas já salvas (precisa de 8 com ingredientes).
+  function planoLocal(receitas, op) {
+    op = op || {};
+    const evitar = new Set(op.evitar || []);
+    const uteis = (receitas || []).filter((r) => r && r.ing && r.ing.length && !evitar.has(r.id));
+    if (uteis.length < 8) return null;
+    const n = uteis.length;
+    const semanas = [];
+    for (let w = 0; w < SEMANAS; w++) {
+      const quatro = [0, 1, 2, 3].map((i) => uteis[(4 * w + i) % n]);
+      const dias = [];
+      for (let d = 0; d < DIAS; d++) dias.push({ almoco: quatro[(2 * d) % 4].id, janta: quatro[(2 * d + 1) % 4].id });
+      const vezes = (r) => [...dias].reduce((s, d) => s + (d.almoco === r.id) + (d.janta === r.id), 0);
+      semanas.push({ dias, roteiro: quatro.map((r) => 'Preparar ' + r.nome + ' (' + vezes(r) + ' porções)'), cozinhado: false });
+    }
+    return { mes: op.mes || '', objetivo: op.objetivo || '', semanas };
+  }
+
+  // ---------- histórico ----------
+  const diaUTC = (iso) => { const [a, m, d] = String(iso).split('-').map(Number); return Date.UTC(a, m - 1, d); };
+  const diasEntre = (a, b) => Math.round((diaUTC(b) - diaUTC(a)) / 864e5);
+  function hojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+  function consumo(historico, catalogo) {
+    const out = {};
+    const conts = ((historico && historico.contagens) || []).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    const comps = ((historico && historico.compras) || []).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    for (const item of catalogo || []) {
+      if (item.modo === 'nivel') {
+        const datas = comps.filter((c) => (c.itens || []).some((i) => i.id === item.id)).map((c) => c.dt);
+        if (datas.length >= 2) {
+          let soma = 0;
+          for (let i = 1; i < datas.length; i++) soma += diasEntre(datas[i - 1], datas[i]);
+          out[item.id] = { duraMeses: Math.round((soma / (datas.length - 1) / 30) * 10) / 10 };
+        }
+        continue;
+      }
+      const taxas = [];
+      for (let i = 1; i < conts.length; i++) {
+        const a = conts[i - 1], b = conts[i];
+        const qa = a.itens && a.itens[item.id], qb = b.itens && b.itens[item.id];
+        if (!qa || !qb || typeof qa.q !== 'number' || typeof qb.q !== 'number') continue;
+        const meio = comps.filter((c) => c.dt > a.dt && c.dt <= b.dt).flatMap((c) => (c.itens || []).filter((x) => x.id === item.id));
+        const dias = diasEntre(a.dt, b.dt);
+        if (!meio.length || dias <= 0) continue;
+        const usado = qa.q + meio.reduce((s, x) => s + (+x.q || 0), 0) - qb.q;
+        if (usado >= 0) taxas.push((usado / dias) * 30);
+      }
+      if (taxas.length) out[item.id] = { porMes: Math.round(taxas.reduce((s, x) => s + x, 0) / taxas.length) };
+    }
+    return out;
+  }
+
+  // Onde saiu mais barato por unidade (online soma o frete dividido pelos itens do pedido).
+  function lugarMaisBarato(historico, id, hoje) {
+    hoje = hoje || hojeISO();
+    const ultimo = {};
+    for (const c of (historico && historico.compras) || []) {
+      const idade = diasEntre(c.dt, hoje);
+      if (idade < 0 || idade > 180) continue;
+      const itens = c.itens || [];
+      for (const it of itens) {
+        if (it.id !== id || !(it.preco > 0) || !(it.q > 0)) continue;
+        const lugar = it.onde === 'online' ? 'online' : 'mercado';
+        const frete = lugar === 'online' && c.frete ? c.frete / itens.length : 0;
+        if (!ultimo[lugar] || c.dt >= ultimo[lugar].dt) ultimo[lugar] = { dt: c.dt, porUn: (it.preco + frete) / it.q };
+      }
+    }
+    if (!ultimo.mercado || !ultimo.online) return null;
+    return ultimo.online.porUn < ultimo.mercado.porUn ? 'online' : 'mercado';
+  }
+
+  const L = { normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra,
+    validarPlano, geladeiraOuCongelador, planoLocal, consumo, lugarMaisBarato, hojeISO };
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
   else raiz.FeiraLogica = L;
 })(typeof window !== 'undefined' ? window : globalThis);
