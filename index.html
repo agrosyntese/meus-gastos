@@ -298,7 +298,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="pwa.js?v=6"></script>
+<script src="pwa.js?v=7"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -465,24 +465,42 @@ function drawChart(ms){
 }
 
 /* ---------- lançamento por texto / voz ---------- */
+// sem valor na frase: procura um gasto parecido nos "gastos extras" e nas contas fixas
+function sugerirValor(t){
+  const norm=x=>String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bprimeira\b/g,'1a').replace(/\bsegunda\b/g,'2a').replace(/\bterceira\b/g,'3a').replace(/\bquarta\b/g,'4a').replace(/(\d)[ªº]/g,'$1a');
+  const FRACA=/^(da|de|do|das|dos|uma|um|com|para|pra|vou|vai|ter|gasto|conta|pagar|paga|dia|mes|junto|meu|minha|que|eu|parcela)$/;
+  const pal=x=>new Set(norm(x).split(/[^a-z0-9]+/).filter(w=>w.length>=2&&!/^\d+$/.test(w)));
+  const msg=pal(t);let best=0,score=0;
+  const cand=[...((typeof FIXAS!=='undefined'&&FIXAS)||[]).map(x=>({n:x.d,v:+x.v||0})),...((typeof DIN!=='undefined'&&DIN.extras)||[]).map(x=>({n:x.n,v:+x.v||0}))];
+  for(const c of cand){if(!(c.v>0))continue;const w=[...pal(c.n)];
+    const forte=w.filter(x=>!FRACA.test(x)&&msg.has(x)).length;if(!forte)continue;
+    const sc=w.filter(x=>msg.has(x)).length;if(sc>score){score=sc;best=c.v}}
+  return best;
+}
 function localParse(text,hoje){
   hoje=hoje||todayISO();
   const [hy,hm,hd]=hoje.split('-').map(Number);
   const MES={janeiro:1,fevereiro:2,'março':3,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
   const iso=(y,m,d)=>y+'-'+pad(m)+'-'+pad(d);
+  const FUT=/\b(vou|vai|vamos|irei|terei|tenho que|vence|vencer|vencimento|a pagar|a receber|pr[oó]xim[oa])\b/i;
+  // "futuro" só conta se estiver na mesma frase da data (entre vírgulas, ponto ou " e ")
+  const perto=(str,o)=>{const B=/ e |;|[.,] /g;let a=0,b=str.length,m;while((m=B.exec(str))){if(m.index<o)a=m.index+m[0].length;else{b=m.index;break}}return FUT.test(str.slice(a,b))};
   const rel=n=>{const x=new Date(hy,hm-1,hd+n);return iso(x.getFullYear(),x.getMonth()+1,x.getDate())};
-  const dia=(d,m,y)=>{d=+d;if(d<1||d>31)return null;
-    if(!m){m=hm;y=hy;if(d>hd){m--;if(!m){m=12;y--}}}
-    else{m=+m;if(m<1||m>12)return null;y=y?(+y<100?2000+(+y):+y):(m>hm||(m===hm&&d>hd)?hy-1:hy)}
+  const dia=(d,m,y,fut)=>{d=+d;if(d<1||d>31)return null;
+    const hj=Date.UTC(hy,hm-1,hd);
+    if(!m){m=hm;y=hy;if(fut){if(d<hd){m++;if(m>12){m=1;y++}}}else if(d>hd){m--;if(!m){m=12;y--}}}
+    else{m=+m;if(m<1||m>12)return null;
+      // sem ano: o ano que deixa a data mais perto de hoje (para frente quando a frase fala do futuro)
+      if(y)y=+y<100?2000+(+y):+y;else{const c=[hy-1,hy,hy+1].map(a=>({a,t:Date.UTC(a,m-1,d)-hj}));y=(fut?c.filter(x=>x.t>=-864e5*31):c.filter(x=>x.t<=864e5*62)).sort((a,b)=>Math.abs(a.t)-Math.abs(b.t))[0].a}}
     return iso(y,m,d)};
   // 1) troca datas e valores por marcas, para os números de data não virarem dinheiro
   const T=[];
   const marca=(k,v)=>{T.push({k,v});return ' \u0001'+String(T.length-1).replace(/\d/g,c=>'abcdefghij'[c])+'\u0002 '};
   let s=' '+String(text).replace(/\s+/g,' ')+' ';
   const MS=Object.keys(MES).join('|');
-  s=s.replace(/\b(?:(?:no|em) )?(?:dia )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/gi,(a,d,m,y)=>{const v=dia(d,m,y);return v?marca('D',v):a});
-  s=s.replace(new RegExp('\\b(?:(?:no|em) )?(?:dia )?(\\d{1,2}) de ('+MS+')(?: de (\\d{4}))?\\b','gi'),(a,d,m,y)=>{const v=dia(d,MES[m.toLowerCase()],y);return v?marca('D',v):a});
-  s=s.replace(/\b(?:(?:no|em) )?dia (\d{1,2})\b/gi,(a,d)=>{const v=dia(d);return v?marca('D',v):a});
+  s=s.replace(/\b(?:(?:no|em) )?(?:dia )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/gi,(a,d,m,y,o,str)=>{const v=dia(d,m,y,perto(str,o));return v?marca('D',v):a});
+  s=s.replace(new RegExp('\\b(?:(?:no|em) )?(?:dia )?(\\d{1,2}) de ('+MS+')(?: de (\\d{4}))?\\b','gi'),(a,d,m,y,o,str)=>{const v=dia(d,MES[m.toLowerCase()],y,perto(str,o));return v?marca('D',v):a});
+  s=s.replace(/\b(?:(?:no|em) )?dia (\d{1,2})\b/gi,(a,d,o,str)=>{const v=dia(d,0,0,perto(str,o));return v?marca('D',v):a});
   s=s.replace(/\banteontem\b/gi,()=>marca('D',rel(-2))).replace(/\bontem\b/gi,()=>marca('D',rel(-1))).replace(/\bhoje\b/gi,()=>marca('D',hoje));
   // números que não são dinheiro (3x, 2 parcelas, 5 kg…)
   s=s.replace(/\b(\d+) ?(x|vezes|parcelas?|meses|m[eê]s|anos?|dias|horas?|kg|quilos?|litros?|unidades?|pessoas?)\b/gi,a=>marca('X',a));
@@ -507,12 +525,17 @@ function localParse(text,hoje){
     else txt+=' '+t.v+' ';
   }
   const resto=txt;
-  if(!seq.length)return [];
+  const semValor=!seq.length;
+  if(semValor){if(!/[a-zà-ú]{3,}/i.test(resto))return [];seq.push({txt:resto,v:0})}
   const QUEBRA=/[,.;]| e (?!\d)| tamb[eé]m | depois |\u0003|\b(?:eu|gastei|paguei|comprei|recebi|entrou|tive|ganhei)\b/i;
   const itens=seq.map(x=>({antes:x.txt,depois:'',v:x.v}));
-  for(let i=0;i<itens.length;i++){
+  for(let i=0;i<itens.length&&!semValor;i++){
     const seg=i+1<itens.length?itens[i+1].antes:resto;
-    if(i+1<itens.length){const m=seg.search(QUEBRA);const k=m<0?seg.length:m;itens[i].depois=seg.slice(0,k);itens[i+1].antes=seg.slice(k)}
+    if(i+1<itens.length){
+      // data logo depois do valor fica com este lançamento, se ele ainda não tiver data
+      const dj=!/\u0003/.test(itens[i].antes)&&seg.match(/^\s*(?:(?:no|na|em|dia) )*\u0003[^\u0003]*\u0003/);
+      const ini=dj?dj[0].length:0;
+      const m0=seg.slice(ini).search(QUEBRA),m=m0<0?-1:m0+ini;const k=m<0?seg.length:m;itens[i].depois=seg.slice(0,k);itens[i+1].antes=seg.slice(k)}
     else itens[i].depois=seg;
   }
   // 3) cada pedaço vira um lançamento
@@ -520,7 +543,7 @@ function localParse(text,hoje){
   const limpa=x=>{let w=x.replace(/\u0003[^\u0003]*\u0003/g,' ').replace(/[,.;:!?]+/g,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
     while(w.length&&SW.test(w[0]))w.shift();while(w.length&&SW.test(w[w.length-1]))w.pop();return w.join(' ')};
   const PAGTO=/\b(?:(?:no|pelo|via|com|em|de|na) )?(?:o )?(?:pix|d[eé]bito(?: autom[aá]tico)?|cr[eé]dito|dinheiro|esp[eé]cie|boleto|cart[aã]o(?: (?:do|de))?(?: (?:nubank|bb|banco do brasil|roxinho))?|nubank|roxinho)\b/gi;
-  const VERBO=/\b(?:(?:eu|a gente) )?(?:tive|teve|tivemos) (?:um |uma )?(?:gasto|despesa)s?\b|\b(?:eu )?(?:gastei|gastamos|paguei|pagamos|comprei|compramos|recebi|recebemos|ganhei)\b|\b(?:entrou|entraram|caiu|guardei|guardamos|investi|apliquei|tirei|transferi)\b/gi;
+  const VERBO=/\b(?:(?:eu|a gente) )?(?:vou|vai|vamos|irei) (?:ter|gastar|pagar|receber)(?: (?:um|uma))?(?: (?:gasto|despesa|conta|pagamento)s?)?\b|\b(?:eu )?(?:terei|tenho que pagar)(?: (?:um|uma))?(?: (?:gasto|despesa|conta)s?)?\b|\b(?:(?:eu|a gente) )?(?:tive|teve|tivemos) (?:um |uma )?(?:gasto|despesa)s?\b|\b(?:eu )?(?:gastei|gastamos|paguei|pagamos|comprei|compramos|recebi|recebemos|ganhei)\b|\b(?:entrou|entraram|caiu|guardei|guardamos|investi|apliquei|tirei|transferi)\b/gi;
   let ultData=null;
   return itens.map(it=>{
     const todo=it.antes+' '+it.depois, L=todo.toLowerCase();
@@ -559,9 +582,11 @@ function localParse(text,hoje){
       else d=limpa(sem);
     }
     d=(d||(ent?'Entrada':'Gasto')).slice(0,80);d=d.charAt(0).toUpperCase()+d.slice(1);
-    const p=!/\b(vou pagar|tenho que pagar|a pagar|vai vencer|vence|vencimento|vou receber|a receber)\b/.test(L);
-    return {t:mov?'mov':ent?'entrada':'saida',d,c,v:Math.round(it.v*100)/100,dt,f,p};
-  }).filter(x=>x.v>0);
+    const p=!FUT.test(L);
+    let v=Math.round(it.v*100)/100;
+    if(!v&&typeof sugerirValor==='function')v=sugerirValor(todo.replace(/\u0003[^\u0003]*\u0003/g,' '))||0;
+    return {t:mov?'mov':ent?'entrada':'saida',d,c,v,dt,f,p};
+  }).filter(x=>x.v>0||semValor);
 }
 async function organizar(){
   const text=$('txt').value.trim();if(!text)return;
@@ -588,7 +613,8 @@ Mensagem: """${text}"""`;
   }
   if(!items)items=localParse(text);
   draft=items.map(x=>({t:['entrada','saida','mov'].includes(x.t)?x.t:'saida',d:String(x.d||'Gasto').slice(0,80),c:String(x.c||'Outros'),v:+x.v||0,dt:/^\d{4}-\d\d-\d\d$/.test(x.dt||'')?x.dt:todayISO(),f:FORMAS.includes(x.f)?x.f:'Pix',p:x.p!==false}));
-  if(!draft.length)toast('Não achei um valor na mensagem. Tente "gastei 45 no mercado".');
+  if(!draft.length)toast('Não entendi a mensagem. Tente "gastei 45 no mercado".');
+  else if(draft.some(x=>!x.v))toast('Não achei o valor de tudo. Preencha o que ficou em branco.');
   editId=null;renderDraft();
   $('go').disabled=false;$('go').textContent='Lançar';
 }
