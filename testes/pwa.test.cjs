@@ -58,3 +58,29 @@ test('lanc e config/ajustes continuam como antes', async () => {
   assert.deepEqual(docs.map((d) => d.id), [id]);
   assert.equal(cfg.meta.Mercado, 800);
 });
+
+test('assinante de um doc só é avisado quando aquele doc muda', async () => {
+  const { db, sincronizar } = await criar();
+  let casa = 0;
+  db.doc('feira/casa').onSnapshot(() => { casa++; });
+  await espera();
+  const inicio = casa;
+  await db.doc('feira/plano').set({ mes: '2026-12' });
+  await db.doc('feira/lista').set({ tipo: 'mes' });
+  await sincronizar();
+  await espera();
+  assert.equal(casa, inicio, 'mudança em outro doc não avisa');
+  await db.doc('feira/casa').set({ itens: {} });
+  await espera();
+  assert.equal(casa, inicio + 1);
+});
+
+test('gsSincronizou avisa quando a primeira leitura da nuvem terminou', async () => {
+  const a = await criar();
+  await a.db.doc('feira/casa').set({ dt: '2026-12-10', itens: {} });
+  await a.sincronizar();
+  const b = await criar({ nuvem: a.nuvem });
+  assert.equal(typeof (b.win.gsSincronizou && b.win.gsSincronizou.then), 'function');
+  assert.equal(await b.win.gsSincronizou, true);
+  assert.equal((await b.db.doc('feira/casa').get()).data().dt, '2026-12-10');
+});

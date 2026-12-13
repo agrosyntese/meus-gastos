@@ -101,3 +101,44 @@ test('lerSobra devolve itens entendidos', async () => {
   const f = falso([{ status: 200, conteudo: JSON.stringify({ itens: [{ n: 'Cúrcuma', nivel: 'muito' }] }) }]);
   assert.deepEqual(await cliente(f).lerSobra('comprei cúrcuma', CAT), [{ n: 'Cúrcuma', nivel: 'muito' }]);
 });
+
+test('resposta com preparo em texto e receita nula não quebra', async () => {
+  const rec = RECEITAS.map((r, i) => (i === 0 ? { ...r, preparo: 'faça tudo' } : r));
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ receitas: [...rec, null], plano: { semanas: PLANO.semanas } }) }]);
+  const r = await cliente(f).planejarMes(ctx);
+  assert.deepEqual(r.receitas[0].preparo, ['faça tudo']);
+  assert.equal(r.receitas.length, 8);
+});
+
+test('resposta que não dá para montar pede de novo em vez de quebrar', async () => {
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ receitas: RECEITAS, plano: { semanas: [null, 5, 'x', {}] } }) }, BOM]);
+  const r = await cliente(f).planejarMes(ctx);
+  assert.equal(r.plano.semanas.length, 4);
+  assert.equal(f.pedidos.length, 2);
+});
+
+test('modelo que trava passa para o reserva depois do prazo', { timeout: 2000 }, async () => {
+  let n = 0;
+  const f = (url, op) => {
+    n++;
+    if (n === 1) return new Promise((_, falha) => { if (op.signal) op.signal.addEventListener('abort', () => falha(new Error('abortado'))); });
+    return falso([BOM])(url, op);
+  };
+  const r = await IA.criar({ chave: 'k', modelos: ['a', 'b'], fetch: f, logica: L, prazoMs: 30 }).planejarMes(ctx);
+  assert.equal(r.plano.semanas.length, 4);
+  assert.equal(n, 2);
+});
+
+test('receita salva que não congela conta na regra do congelador', async () => {
+  const salvas = RECEITAS.map((r) => (r.id === 'r3' ? { ...r, congela: false } : r));
+  const c2 = IA.contexto({ objetivo: '', casa: {}, catalogo: CAT, receitas: salvas, precos: {}, metaMercado: 800 });
+  assert.equal(c2.receitas.find((r) => r.id === 'r3').congela, false);
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ receitas: [], plano: { semanas: PLANO.semanas } }) }]);
+  await assert.rejects(cliente(f).planejarMes(c2), { code: 'invalido' });
+});
+
+test('lerSobra só aceita nível muito, pouco ou acabou', async () => {
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ itens: [{ id: 'cafe', n: 'Café', nivel: 'baixo' }, { id: 'sal', n: 'Sal', nivel: 'pouco' }, null, { n: 'Cúrcuma', q: '50', base: 'kg' }] }) }]);
+  const r = await cliente(f).lerSobra('café baixo, pouco sal, cúrcuma', CAT);
+  assert.deepEqual(r, [{ id: 'cafe', n: 'Café' }, { id: 'sal', n: 'Sal', nivel: 'pouco' }, { n: 'Cúrcuma', q: 50 }]);
+});

@@ -437,10 +437,14 @@ function sums(list){
 let cfgCarregou=false,mercadoFixaPerguntou=false;
 function tirarMercadoFixa(){
   if(mercadoFixaPerguntou||!cfgCarregou||!ready||!cfgDoc||!col)return;
+  mercadoFixaPerguntou=true;
+  // espera a 1ª leitura da nuvem: o que o outro aparelho já mudou (saldo, conta paga) não pode ser sobrescrito
+  (window.gsSincronizou||Promise.resolve(true)).then(()=>setTimeout(tirarMercadoFixaAgora,0));
+}
+function tirarMercadoFixaAgora(){
   const NOME='Mercado (meta do mês)',ym=todayISO().slice(0,7);
   const abertos=rows.filter(r=>r.d===NOME&&r.o==='fixa'&&!r.p&&r.dt.slice(0,7)===ym);
   if(!FIXAS.some(f=>f.d===NOME)&&!abertos.length)return;
-  mercadoFixaPerguntou=true;
   if(!confirm('A feira agora lança o gasto de Mercado de verdade. Tirar a conta fixa "Mercado (meta do mês)" e o lançamento dela em aberto deste mês? A meta de R$ 800 continua.'))return;
   (async()=>{try{
     if(FIXAS.some(f=>f.d===NOME))await cfgDoc.set({meta:META,fixas:FIXAS.filter(f=>f.d!==NOME),din:DIN,ts:Date.now()});
@@ -927,7 +931,7 @@ function bases(){
   return [
     {k:'media',t:'Média do que saiu',v:md.v,d:md.n?`Média dos ${md.n} ${md.n>1?'meses lançados':'mês lançado'} no app.`:'Ainda não tem mês lançado. Enquanto isso, a conta usa o total das metas.'},
     {k:'metas',t:'Total das metas',v:Object.values(META).reduce((a,b)=>a+(b||0),0),d:'Se você gastar exatamente as metas que definiu.'},
-    {k:'fixas',t:'Total das contas fixas',v:FIXAS.reduce((a,x)=>a+porMes(x),0),d:'Só as contas fixas da lista (as que não são todo mês entram divididas por mês).'},
+    {k:'fixas',t:'Total das contas fixas',v:FIXAS.reduce((a,x)=>a+porMes(x),0)+(FIXAS.some(x=>x.c==='Mercado')?0:(META.Mercado||0)),d:'As contas fixas da lista (as que não são todo mês entram divididas por mês)'+(FIXAS.some(x=>x.c==='Mercado')?'.':', mais a meta do Mercado, que a feira lança.')},
     {k:'manual',t:'Um valor que eu digito',v:DIN.manual||0,d:'manual'}];
 }
 function custo(){const bs=bases();const b=bs.find(x=>x.k===DIN.base)||bs[0];return b.k==='media'&&!b.v?bs[1].v:b.v}

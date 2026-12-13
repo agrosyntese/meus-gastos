@@ -70,3 +70,12 @@ test('entrarCompra soma e nível comprado vira muito', () => {
   const depois = L.entrarCompra(casa, { itens: [{ id: 'arroz', q: 2000 }, { id: 'cominho', q: 0 }, { n: 'Pão', q: 1 }, { id: 'frango', q: 1000 }] }, CAT);
   assert.deepEqual(depois.itens, { arroz: { q: 2500 }, cominho: { nivel: 'muito' }, frango: { q: 1000 } });
 });
+
+test('compra de linha "conferir" (unidade diferente) não mexe no que tem em casa', () => {
+  const casa = { itens: { ovo: { q: 6 } } };
+  const nova = L.entrarCompra(casa, { itens: [{ id: 'ovo', n: 'Ovo', q: 700, base: 'g', conferir: true }, { id: 'arroz', n: 'Arroz', q: 2000, base: 'g' }] }, CAT);
+  assert.deepEqual(nova.itens.ovo, { q: 6 });
+  assert.deepEqual(nova.itens.arroz, { q: 2000 });
+  const sem = L.entrarCompra(casa, { itens: [{ id: 'ovo', n: 'Ovo', q: 700, base: 'g' }] }, CAT);
+  assert.deepEqual(sem.itens.ovo, { q: 6 }, 'base diferente da do item também fica de fora');
+});

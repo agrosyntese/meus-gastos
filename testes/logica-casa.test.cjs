@@ -50,3 +50,24 @@ test('paraBase converte unidades e recusa pacote sem embalagem', () => {
   assert.deepEqual(L.paraBase(2, 'litros', CAT[6]), { q: 2000 });
   assert.equal(L.paraBase(1, 'pacote', tomate), null);
 });
+
+test('fala sem pontuação: cada item fica com o seu número e o seu nível', () => {
+  const r = L.lerFala('tenho dois pacotes de arroz meio quilo de feijão café tá pouco acabou o óleo páprica tem muito', CAT);
+  assert.deepEqual(r.itens, [
+    { id: 'arroz', q: 4000 }, { id: 'feijao', q: 500 },
+    { id: 'cafe', nivel: 'pouco' }, { id: 'oleo', nivel: 'acabou' }, { id: 'paprica', nivel: 'muito' }]);
+  assert.deepEqual(r.desconhecidos, []);
+  assert.deepEqual(r.semUnidade, []);
+});
+
+test('fala sem pontuação: número antes ou depois do item', () => {
+  assert.deepEqual(L.lerFala('2 kg de arroz 1 kg de feijão', CAT).itens, [{ id: 'arroz', q: 2000 }, { id: 'feijao', q: 1000 }]);
+  assert.deepEqual(L.lerFala('arroz 2 kg feijão 1 kg', CAT).itens, [{ id: 'arroz', q: 2000 }, { id: 'feijao', q: 1000 }]);
+  assert.deepEqual(L.lerFala('pouco sal muito café', CAT).itens, [{ id: 'sal', nivel: 'pouco' }, { id: 'cafe', nivel: 'muito' }]);
+});
+
+test('fala sem pontuação: o que não é do catálogo não some', () => {
+  const r = L.lerFala('arroz 2 kg comprei cúrcuma', CAT);
+  assert.deepEqual(r.itens, [{ id: 'arroz', q: 2000 }]);
+  assert.deepEqual(r.desconhecidos, ['comprei cúrcuma']);
+});

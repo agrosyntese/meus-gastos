@@ -74,10 +74,46 @@
     return null;
   }
 
+  // Fala sem pontuação ("arroz 2 kg feijão 1 kg"): quebra um trecho com mais de um item do catálogo,
+  // deixando cada item com o número e o nível que estão perto dele.
+  const COMECA = /^(\d|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|meio|meia|acabou|acabaram|tenho|tem|comprei|falta|faltando|sem|nao)$/;
+  const NIVEL_PAL = /^(pouco|pouca|pouquinho|muito|muita|bastante)$/;
+  function dividirTrecho(bruto, catalogo) {
+    const w = bruto.split(/\s+/).filter(Boolean);
+    if (w.length < 2) return [bruto];
+    const nw = w.map(normalizar);
+    const txt = (g) => g.map((k) => nw[k]).join(' ');
+    const temItem = (g) => !!acharItem(txt(g), catalogo);
+    const temInfo = (g) => !!(numeroDe(txt(g)) || nivelDe(txt(g)));
+    const comecaItem = (i) => !!(acharItem(nw[i], catalogo) ||
+      (acharItem(nw.slice(i, i + 3).join(' '), catalogo) && !acharItem(nw.slice(i + 1, i + 3).join(' '), catalogo)));
+    // 1) corta antes de número, de palavra que abre uma fala ("acabou", "tem") e de cada item
+    const grupos = [];
+    for (let i = 0; i < w.length; i++) {
+      const corta = i === 0 || COMECA.test(nw[i].replace(/^(\d).*/, '$1')) || comecaItem(i) ||
+        (NIVEL_PAL.test(nw[i]) && i + 1 < w.length && comecaItem(i + 1));
+      if (corta || !grupos.length) grupos.push([]);
+      grupos[grupos.length - 1].push(i);
+    }
+    // 2) pedaço sem item: "2 kg de" / "acabou o" vai para o próximo item; "2 kg" / "tem muito" volta para o anterior
+    const fim = [];
+    let pend = [];
+    for (const g of grupos) {
+      if (temItem(g)) { fim.push(pend.concat(g)); pend = []; continue; }
+      const ant = fim[fim.length - 1];
+      const liga = /^(de|do|da|dos|das|o|a|os|as)$/.test(nw[g[g.length - 1]]);
+      if (!liga && !pend.length && ant && !temInfo(ant)) ant.push(...g);
+      else pend = pend.concat(g);
+    }
+    if (pend.length) fim.push(pend);
+    if (fim.length < 2) return [bruto];
+    return fim.map((g) => g.map((k) => w[k]).join(' '));
+  }
+
   function lerFala(texto, catalogo) {
     const out = { itens: [], desconhecidos: [], semUnidade: [] };
     const protegido = String(texto || '').replace(/(\d)[,.](\d)/g, '$1#$2');
-    const trechos = protegido.split(/[,;.\n]|\s+e\s+/i).map((t) => t.trim()).filter(Boolean);
+    const trechos = [].concat(...protegido.split(/[,;.\n]|\s+e\s+/i).map((t) => t.trim()).filter(Boolean).map((t) => dividirTrecho(t, catalogo)));
     for (const bruto of trechos) {
       const original = bruto.replace(/#/g, ',');
       const n = normalizar(bruto);
@@ -191,6 +227,8 @@
       const item = it.id && cat[it.id];
       if (!item) continue;
       if (item.modo === 'nivel') { nova.itens[item.id] = { nivel: 'muito' }; continue; }
+      // quantidade em outra unidade (linha "conferir") não dá para somar
+      if (it.conferir || (it.base && it.base !== item.base) || !(+it.q > 0)) continue;
       const atual = nova.itens[item.id];
       nova.itens[item.id] = { q: ((atual && +atual.q) || 0) + (+it.q || 0) };
     }

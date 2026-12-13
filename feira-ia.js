@@ -26,7 +26,7 @@
       objetivo: String(objetivo || ''),
       casa: (casa && casa.itens) || {},
       catalogo: (catalogo || []).map((i) => ({ id: i.id, n: i.n, base: i.base, modo: i.modo, ciclo: i.ciclo, cat: i.cat })),
-      receitas: (receitas || []).filter((r) => r && r.ing && r.ing.length).map((r) => ({ id: r.id, nome: r.nome })),
+      receitas: (receitas || []).filter((r) => r && r.ing && r.ing.length).map((r) => ({ id: r.id, nome: r.nome, congela: r.congela !== false })),
       precos: precos || {},
       metaMercado: +metaMercado || 0,
     };
@@ -43,19 +43,20 @@
   function erro(code, message) { const e = new Error(message); e.code = code; return e; }
   const novoId = (() => { let n = 0; return () => 'r' + Date.now().toString(36) + (n++).toString(36); })();
 
+  const lista_ = (x) => [].concat(x == null ? [] : x).filter((v) => v != null);
   function limparReceita(r) {
     return {
       id: novoId(), nome: String(r.nome || 'Receita'), congela: r.congela !== false,
-      ing: (r.ing || []).filter((g) => g && (g.id || g.n)).map((g) => {
+      ing: lista_(r.ing).filter((g) => g && typeof g === 'object' && (g.id || g.n)).map((g) => {
         const o = { n: String(g.n || g.id), q: +g.q || 0, base: ['g', 'ml', 'un'].includes(g.base) ? g.base : 'g' };
         if (g.id) o.id = String(g.id);
         return o;
       }),
-      preparo: (r.preparo || []).map(String),
+      preparo: lista_(r.preparo).map(String),
     };
   }
 
-  function criar({ chave, modelos, fetch: buscar, logica }) {
+  function criar({ chave, modelos, fetch: buscar, logica, prazoMs = 90000 }) {
     buscar = buscar || (typeof fetch !== 'undefined' ? fetch.bind(raiz) : null);
     const lista = (modelos || []).filter(Boolean);
 
@@ -64,26 +65,32 @@
       const ordem = preferido ? [preferido, ...lista.filter((m) => m !== preferido)] : lista;
       let limite = false;
       for (const model of ordem) {
+        const corta = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        let relogio;
         try {
-          const r = await buscar(URL_IA, {
+          // modelo gratuito pode ficar na fila para sempre: depois do prazo, tenta o próximo
+          const prazo = new Promise((_, falha) => { relogio = setTimeout(() => { if (corta) corta.abort(); falha(new Error('prazo')); }, prazoMs); });
+          const r = await Promise.race([buscar(URL_IA, {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + chave, 'Content-Type': 'application/json', 'X-Title': 'Meus gastos' },
             body: JSON.stringify({ model, messages, temperature: 0.4 }),
-          });
+            signal: corta ? corta.signal : undefined,
+          }), prazo]);
           if (r.status === 429) { limite = true; continue; }
           if (!r.ok) continue;
-          const j = await r.json();
+          const j = await Promise.race([r.json(), prazo]);
           const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
           const obj = extrairJSON(txt);
           if (obj) return { obj, txt, model };
-        } catch (_) { /* tenta o próximo modelo */ }
+        } catch (_) { /* tenta o próximo modelo */ } finally { clearTimeout(relogio); }
       }
       if (limite) throw erro('limite', 'A IA gratuita chegou no limite de pedidos agora. Tente de novo mais tarde.');
       throw erro('fora', 'A IA gratuita não respondeu agora. Tente de novo daqui a pouco.');
     }
 
     // Pede, confere com a regra e, se precisar, pede de novo uma vez com os erros.
-    async function pedirConferido(messages, montar, conferir) {
+    async function pedirConferido(messages, montar0, conferir) {
+      const montar = (obj) => { try { return montar0(obj); } catch (_) { return null; } };
       const r1 = await chamar(messages);
       let res = montar(r1.obj);
       let v = res ? conferir(res) : { ok: false, erros: ['A resposta veio sem o formato pedido.'] };
@@ -101,15 +108,15 @@
         { role: 'system', content: SISTEMA },
         { role: 'user', content: 'Regras:\n- ' + REGRAS + '\n\nFormato da resposta (exemplo):\n' + FORMATO + '\n\nDados:\n' + JSON.stringify(ctx) },
       ];
-      const salvas = (ctx.receitas || []).map((r) => ({ id: r.id, nome: r.nome }));
+      const salvas = (ctx.receitas || []).map((r) => ({ id: r.id, nome: r.nome, congela: r.congela !== false }));
       const montar = (obj) => {
         if (!obj || !Array.isArray(obj.receitas) || !obj.plano || !Array.isArray(obj.plano.semanas)) return null;
         const mapa = {};
-        const receitas = obj.receitas.map((r) => { const nova = limparReceita(r); mapa[r.id] = nova.id; return nova; });
+        const receitas = obj.receitas.filter((r) => r && typeof r === 'object').map((r) => { const nova = limparReceita(r); mapa[r.id] = nova.id; return nova; });
         const ref = (id) => mapa[id] || id;
-        const semanas = obj.plano.semanas.map((s) => ({
-          dias: (s.dias || []).map((d) => ({ almoco: ref(d.almoco), janta: ref(d.janta) })),
-          roteiro: (s.roteiro || []).map(String),
+        const semanas = obj.plano.semanas.filter((s) => s && typeof s === 'object').map((s) => ({
+          dias: lista_(s.dias).filter((d) => typeof d === 'object').map((d) => ({ almoco: ref(d.almoco), janta: ref(d.janta) })),
+          roteiro: lista_(s.roteiro).map(String),
           cozinhado: false,
         }));
         return { receitas, plano: { semanas } };
@@ -148,7 +155,16 @@
           'Use "nivel" para temperos e coisas sem quantidade dita; use "q" quando houver quantidade. Não invente itens.\n\nCatálogo:\n' +
           JSON.stringify((catalogo || []).map((i) => ({ id: i.id, n: i.n, base: i.base, modo: i.modo }))) + '\n\nTrecho:\n"""' + String(texto) + '"""' },
       ]);
-      return Array.isArray(r.obj.itens) ? r.obj.itens : [];
+      // só o que dá para usar: nível fora de muito/pouco/acabou é descartado (a linha pede para conferir)
+      return (Array.isArray(r.obj.itens) ? r.obj.itens : []).filter((x) => x && typeof x === 'object' && (x.id || x.n)).map((x) => {
+        const o = {};
+        if (x.id) o.id = String(x.id);
+        if (x.n) o.n = String(x.n);
+        if (x.q != null && isFinite(+x.q)) o.q = +x.q;
+        if (['g', 'ml', 'un'].includes(x.base)) o.base = x.base;
+        if (['muito', 'pouco', 'acabou'].includes(x.nivel)) o.nivel = x.nivel;
+        return o;
+      });
     }
 
     return { planejarMes, trocarPrato, lerSobra };

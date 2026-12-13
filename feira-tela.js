@@ -20,7 +20,8 @@
   const E = { catalogo: { itens: [] }, casa: { itens: {} }, receitas: { lista: [] }, plano: null, lista: null, historico: { contagens: [], compras: [] }, cfg: null, ajustes: null, lanc: [] };
   let parte = 'casa';
   let rasc = null;          // rascunho da contagem do "Em casa"
-  let ocupado = false;
+  let ocupado = false; // gravando
+  let pensando = false; // esperando a IA (não trava os outros botões)
 
   const cat = () => (E.catalogo && E.catalogo.itens) || [];
   const itemDe = (id) => cat().find((i) => i.id === id);
@@ -55,6 +56,7 @@
       '<select class="fe-in fe-u" data-i="' + i + '" data-k="un" aria-label="Unidade">' + unidades(item).map((x) => '<option' + (x === u ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></span>';
   }
   const campoNivel = (i, linha) => '<select class="fe-in" data-i="' + i + '" data-k="nivel" aria-label="Quanto tem de ' + esc(linha.n) + '">' +
+    (NIVEIS.some(([v]) => v === linha.nivel) ? '' : '<option value="" selected>Quanto tem?</option>') +
     NIVEIS.map(([v, t]) => '<option value="' + v + '"' + (linha.nivel === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
 
   // ---------- estilo ----------
@@ -85,14 +87,21 @@
 
   // ---------- desenho ----------
   const PARTES = [['casa', 'Em casa'], ['cardapio', 'Cardápio'], ['lista', 'Lista'], ['precos', 'Preços']];
-  function desenhar() {
+  function desenhar(guardar) {
     const sec = $('t-feira');
     if (!sec || sec.hidden) return;
     const foco = document.activeElement && document.activeElement.id;
+    // redesenho por dado novo da nuvem: o que foi digitado e não salvo (fala, total pago, frete…) continua lá
+    const digitado = {};
+    if (guardar === true) sec.querySelectorAll('textarea[id], input[id]:not([type=checkbox]), select[id]').forEach((el) => { if (el.dataset.mexeu) digitado[el.id] = el.value; });
     const corpo = parte === 'casa' ? htmlCasa() : parte === 'cardapio' ? htmlCardapio() : parte === 'lista' ? htmlLista() : htmlPrecos();
     sec.innerHTML = '<div class="fe-chips" role="tablist">' + PARTES.map(([k, t]) => '<button class="chip' + (k === parte ? ' on' : '') + '" data-parte="' + k + '" role="tab" aria-selected="' + (k === parte) + '">' + t + '</button>').join('') + '</div>' + corpo;
+    for (const [id, v] of Object.entries(digitado)) { const el = $(id); if (el) { el.value = v; el.dataset.mexeu = '1'; } }
     if (foco && $(foco)) $(foco).focus();
   }
+  // marca campo mexido pela pessoa (só esses têm o valor guardado no redesenho)
+  document.addEventListener('input', (e) => { if (e.target && e.target.id && $('t-feira') && $('t-feira').contains(e.target)) e.target.dataset.mexeu = '1'; }, true);
+  document.addEventListener('change', (e) => { if (e.target && e.target.id && $('t-feira') && $('t-feira').contains(e.target)) e.target.dataset.mexeu = '1'; }, true);
 
   // ---------- Em casa ----------
   function htmlCasa() {
@@ -127,9 +136,10 @@
         '<select class="fe-in" data-n="' + i + '" data-k="ciclo" aria-label="Quando compro"><option value="mes"' + (nv.ciclo !== 'semana' ? ' selected' : '') + '>Compra do mês</option><option value="semana"' + (nv.ciclo === 'semana' ? ' selected' : '') + '>Fresco da semana</option></select>' +
         '</div><button class="fe-x" data-deln="' + i + '" aria-label="Não adicionar">×</button></div>';
     });
-    if (!rasc.linhas.length && !rasc.novos.length) h += '<p class="sub">Não entendi nenhum item. Tente falar de novo.</p>';
+    if (!rasc.linhas.length && !rasc.novos.length && !rasc.lendo) h += '<p class="sub">Não entendi nenhum item. Tente falar de novo.</p>';
     if (rasc.aviso) h += '<div class="fe-warn">' + esc(rasc.aviso) + '</div>';
-    h += '<div class="fe-acts"><button class="btn" id="feDescartar">Descartar</button><button class="btn pri" id="feSalvarCasa"' + (rasc.linhas.length || rasc.novos.length ? '' : ' disabled') + '>Salvar contagem</button></div>';
+    if (rasc.lendo) h += '<p class="sub">A IA está lendo: "' + esc(rasc.lendo) + '"…</p>';
+    h += '<div class="fe-acts"><button class="btn" id="feDescartar">Descartar</button><button class="btn pri" id="feSalvarCasa"' + ((rasc.linhas.length || rasc.novos.length) && !rasc.lendo ? '' : ' disabled') + '>Salvar contagem</button></div>';
     return h;
   }
 
@@ -144,7 +154,8 @@
       h += '<div class="fe-grupo">' + esc(g) + '</div>';
       grupos[g].sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((it) => {
         const v = itens[it.id];
-        const val = v.nivel ? '<span class="fe-tag ' + v.nivel + '">' + NIVEIS.find((x) => x[0] === v.nivel)[1] + '</span>' : '<span>' + fmtQ(v.q, it.base) + '</span>';
+        const nv = v && v.nivel ? NIVEIS.find((x) => x[0] === v.nivel) : null;
+        const val = v && v.nivel ? '<span class="fe-tag ' + (nv ? nv[0] : '') + '">' + esc(nv ? nv[1] : v.nivel) + '</span>' : '<span>' + fmtQ(v && v.q, it.base) + '</span>';
         h += '<div class="fe-row"><span class="nm">' + esc(it.n) + '</span>' + val + '</div>';
       });
     });
@@ -161,36 +172,44 @@
   async function entender() {
     const texto = $('feTxt').value.trim();
     if (!texto) { toast('Fale ou escreva o que tem em casa.'); return; }
+    if (rasc && rasc.lendo) { toast('Espere a IA terminar de ler.'); return; }
     const r = L.lerFala(texto, cat());
-    rasc = { texto, linhas: [], novos: [], aviso: '' };
+    const meu = rasc = { texto, linhas: [], novos: [], aviso: '' };
     for (const it of r.itens) { const item = itemDe(it.id); rasc.linhas.push({ id: it.id, n: item.n, q: it.q, nivel: it.nivel || (item.modo === 'nivel' ? 'muito' : undefined) }); }
     for (const t of r.semUnidade) { const item = L.acharItem(t, cat()); rasc.linhas.push({ id: item.id, n: item.n, q: null, texto: t, nivel: item.modo === 'nivel' ? 'muito' : undefined }); }
     const novo = (n, t, extra) => Object.assign({ n: nomeLimpo(n), texto: t, modo: 'qtd', un: 'kg', onde: 'mercado', ciclo: 'mes', nivel: 'muito' }, extra || {});
     if (r.desconhecidos.length) {
       const cliente = ia();
       if (cliente) {
-        desenhar();
+        const enviado = r.desconhecidos.join(', ');
+        meu.lendo = enviado; desenhar();
         try {
-          const lidos = await cliente.lerSobra(r.desconhecidos.join(', '), cat());
+          const lidos = await cliente.lerSobra(enviado, cat());
+          if (rasc !== meu) return; // a pessoa salvou ou descartou enquanto a IA lia
+          if (!lidos.length) r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
+          else rasc.aviso = 'A IA leu: "' + enviado + '". Se faltou algo, apague e fale de novo.';
           for (const x of lidos) {
             const item = (x.id && itemDe(x.id)) || L.acharItem(x.n || '', cat());
-            if (item) rasc.linhas.push({ id: item.id, n: item.n, q: typeof x.q === 'number' && x.base === item.base ? x.q : null, nivel: x.nivel || (item.modo === 'nivel' ? 'muito' : undefined), texto: x.n });
+            if (item) rasc.linhas.push({ id: item.id, n: item.n, q: typeof x.q === 'number' && x.base === item.base ? x.q : null, nivel: x.nivel, texto: x.n });
             else rasc.novos.push(novo(x.n || 'Item', x.n || '', x.nivel ? { modo: 'nivel', nivel: x.nivel } : { qd: x.q != null ? (x.base === 'g' && x.q >= 1000 ? x.q / 1000 : x.q) : null, un: x.base === 'g' ? (x.q >= 1000 ? 'kg' : 'g') : x.base === 'ml' ? 'ml' : 'un' }));
           }
         } catch (e) {
+          if (rasc !== meu) return;
           rasc.aviso = e.message + ' Os trechos que não entendi ficaram abaixo para você completar.';
           r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
-        }
+        } finally { meu.lendo = ''; }
       } else r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
     }
     desenhar();
   }
 
   async function salvarCasa() {
-    if (ocupado) return;
+    if (ocupado) { toast('Salvando, espere um instante.'); return; }
+    if (!rasc || rasc.lendo) { toast('Espere a IA terminar de ler.'); return; }
     for (const l of rasc.linhas) {
       const item = itemDe(l.id);
       if (item.modo !== 'nivel' && typeof l.q !== 'number') { toast('Falta a quantidade de ' + item.n + '.'); return; }
+      if (item.modo === 'nivel' && !NIVEIS.some(([v]) => v === l.nivel)) { toast('Diga quanto tem de ' + item.n + '.'); return; }
     }
     for (const nv of rasc.novos) {
       if (!String(nv.n || '').trim()) { toast('Dê um nome ao item novo.'); return; }
@@ -256,7 +275,7 @@
       (erroPlano ? '<div class="fe-warn">' + esc(erroPlano) + '</div>' : '') +
       '<div class="fe-acts">' + (E.plano ? '<button class="btn" id="fePlanCancelar">Cancelar</button>' : '') +
       (podeLocal() ? '<button class="btn" id="fePlanLocal">Montar com receitas salvas</button>' : '') +
-      '<button class="btn pri" id="fePlanIA"' + (ocupado ? ' disabled' : '') + '>' + (ocupado ? 'Montando…' : 'Planejar com a IA') + '</button></div></div>';
+      '<button class="btn pri" id="fePlanIA"' + (pensando ? ' disabled' : '') + '>' + (pensando ? 'Montando…' : 'Planejar com a IA') + '</button></div></div>';
   }
 
   function htmlCardapio() {
@@ -300,10 +319,10 @@
   async function planejarIA() {
     const cliente = ia();
     if (!cliente) { erroPlano = 'Para a IA montar o cardápio, cole a chave do OpenRouter em Ajustes → Feira (IA).'; desenhar(); return; }
-    if (ocupado) return;
+    if (pensando) return;
     const txt = ($('feObj') && $('feObj').value.trim()) || '';
     const objetivo = [...objetivos, txt].filter(Boolean).join('; ');
-    ocupado = true; erroPlano = ''; desenhar();
+    pensando = true; erroPlano = ''; desenhar();
     try {
       const r = await cliente.planejarMes(ctxIA(objetivo));
       await salvarDoc('receitas', { lista: [...todasReceitas(), ...r.receitas] });
@@ -312,7 +331,7 @@
       toast('Cardápio do mês pronto.');
     } catch (e) {
       erroPlano = e.message + (podeLocal() ? ' Dá para montar com as receitas salvas.' : '');
-    } finally { ocupado = false; desenhar(); }
+    } finally { pensando = false; desenhar(); }
   }
 
   async function planejarLocal() {
@@ -334,8 +353,10 @@
       const r = await cliente.trocarPrato(ctxIA(E.plano.objetivo || ''), E.plano, todasReceitas(), { semana: +w, dia: +d, refeicao: ref });
       const plano = clone(E.plano);
       plano.semanas[+w].dias[+d][ref] = r.receita.id;
-      await salvarDoc('receitas', { lista: [...todasReceitas(), r.receita] });
+      const lista = [...todasReceitas(), r.receita];
+      await salvarDoc('receitas', { lista });
       await salvarDoc('plano', plano);
+      E.receitas = { lista }; E.plano = plano; // a lista nova sai do plano novo, sem esperar a volta da nuvem
       if (E.lista) await gerarLista(E.lista.tipo, E.lista.semana, true);
       toast('Prato trocado.');
     } catch (e) { toast(e.message); }
@@ -437,7 +458,7 @@
   }
 
   async function fecharCompra() {
-    if (ocupado) return;
+    if (ocupado) { toast('Salvando, espere um instante.'); return; }
     const total = +String($('feTotal').value).replace(',', '.');
     if (!(total > 0)) { toast('Digite o total pago.'); return; }
     const frete = $('feFrete') ? +String($('feFrete').value).replace(',', '.') || 0 : 0;
@@ -454,7 +475,12 @@
       const d = online ? 'Pedido online' : E.lista.tipo === 'mes' ? 'Feira do mês' : 'Feira da semana ' + (E.lista.semana + 1);
       const { id: lanc } = await col.add({ t: 'saida', d, c: 'Mercado', v: pago, dt, f: forma, p: true, pg: dt, o: 'feira', ts: Date.now() });
       const compra = { id: 'c' + Date.now().toString(36), dt, tipo: online ? 'online' : E.lista.tipo, total: pago, frete, forma, lanc,
-        itens: comprados.map((l) => { const o = { n: l.n, q: l.q || l.emb || 1, onde: l.onde }; /* tempero sem embalagem cadastrada conta 1 */ if (l.id) o.id = l.id; if (+l.preco > 0) o.preco = +l.preco; return o; }) };
+        itens: comprados.map((l) => {
+          const o = { n: l.n, onde: l.onde };
+          // linha "conferir" está na unidade da receita: guarda sem quantidade; tempero sem embalagem conta 1
+          if (l.conferir) { o.conferir = true; o.base = l.base; } else { o.q = l.q || l.emb || 1; if (l.base) o.base = l.base; }
+          if (l.id) o.id = l.id; if (+l.preco > 0) o.preco = +l.preco; return o;
+        }) };
       if (!online && E.lista.tipo === 'semana') compra.semana = E.lista.semana;
       const h = clone(E.historico) || { contagens: [], compras: [] };
       h.compras = [...(h.compras || []), compra];
@@ -635,19 +661,34 @@
     sec.addEventListener('input', (e) => { if (e.target.id === 'feTxt') { rasc = rasc || null; } });
   }
 
-  let ditado = null, baseFala = '';
+  let ditado = null, baseFala = '', ouvindo = false;
+  const juntar = (a, b) => [a, b].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
   function microfone(btn) {
     if (!ditado) {
       ditado = window.gsNovoDitado();
-      ditado.onPartial(({ text }) => { const t = $('feTxt') || $('feObj'); if (t) t.value = (baseFala + ' ' + text).trim(); });
-      ditado.onFinal(({ text }) => { baseFala = (baseFala + ' ' + text).trim(); const t = $('feTxt') || $('feObj'); if (t) t.value = baseFala; });
-      ditado.onState(({ state }) => { const b = $('feMic') || $('feObjMic'); if (b) b.classList.toggle('on', state === 'listening'); });
+      // cada pedaço final vira um trecho separado por vírgula (a fala costuma vir sem pontuação)
+      ditado.onPartial(({ text }) => { const t = $('feTxt') || $('feObj'); if (t) t.value = juntar(baseFala, text); });
+      ditado.onFinal(({ text }) => { baseFala = juntar(baseFala, text); const t = $('feTxt') || $('feObj'); if (t) t.value = baseFala; });
+      ditado.onState(({ state }) => { ouvindo = state === 'listening'; const b = $('feMic') || $('feObjMic'); if (b) b.classList.toggle('on', ouvindo); });
     }
     const alvo = $('feTxt') || $('feObj');
-    if (btn.classList.contains('on')) { ditado.stop().then(() => { if (btn.id === 'feMic') entender(); }).catch(() => {}); return; }
+    if (ouvindo) { ditado.stop().then(() => { if (btn.id === 'feMic') entender(); }).catch(() => {}); return; }
     baseFala = alvo ? alvo.value.trim() : '';
     ditado.start().catch((e) => { if (e && e.code === 'not_granted') toast('Microfone não liberado. Dá para escrever.'); });
   }
+
+  // Dado novo chegando enquanto a pessoa digita: espera ela sair do campo para redesenhar (não apaga o que está digitando).
+  let redesenhoPendente = false;
+  function digitandoEm(id) {
+    const f = document.activeElement, caixa = $(id);
+    return !!(f && caixa && caixa.contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName));
+  }
+  function redesenhar() {
+    if (digitandoEm('t-feira')) { redesenhoPendente = true; return; }
+    redesenhoPendente = false; desenhar(true);
+  }
+  // espera um pouco depois de sair do campo, para não trocar o botão que a pessoa está tocando
+  document.addEventListener('focusout', () => setTimeout(() => { if (redesenhoPendente) redesenhar(); }, 400));
 
   // ---------- começo ----------
   function iniciar() {
@@ -662,13 +703,11 @@
       for (const [k, id] of Object.entries(DOCS)) {
         d.doc(id).onSnapshot((s) => {
           E[k] = s.exists ? s.data() : (k === 'catalogo' ? { itens: [] } : k === 'casa' ? { itens: {} } : k === 'receitas' ? { lista: [] } : k === 'historico' ? { contagens: [], compras: [] } : null);
-          if (k === 'cfg') cartaoAjustes();
-          const f = document.activeElement;
-          const digitando = f && $('t-feira').contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName);
-          if (!(digitando && (k === 'casa' || k === 'lista'))) desenhar();
+          if (k === 'cfg' && !digitandoEm('feCfg')) cartaoAjustes();
+          redesenhar();
         });
       }
-      col.onSnapshot((s) => { E.lanc = s.docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); if (parte === 'lista') desenhar(); });
+      col.onSnapshot((s) => { E.lanc = s.docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); if (parte === 'lista') redesenhar(); });
       cartaoAjustes();
     });
   }

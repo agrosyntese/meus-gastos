@@ -52,6 +52,7 @@
   let ALTERADO = CACHE.em || 0;
   const marcar = (t) => { if (+t > ALTERADO) { ALTERADO = +t; CACHE.em = ALTERADO; } };
   const colSubs = [], docSubs = {}; // docSubs: id -> [callback]
+  const ultimoVisto = new WeakMap(); // callback -> último valor (JSON) que ele recebeu
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   function vista() {
@@ -65,7 +66,12 @@
     colSubs.forEach((cb) => { try { cb({ docs }); } catch (e) { console.error(e); } });
     for (const id of Object.keys(docSubs)) {
       const d = v[id] || null;
-      docSubs[id].forEach((cb) => { try { cb({ exists: !!d, data: () => clone(d) }); } catch (e) { console.error(e); } });
+      const j = JSON.stringify(d);
+      docSubs[id].forEach((cb) => {
+        if (ultimoVisto.get(cb) === j) return; // nada mudou neste doc: não avisa (evita redesenhar a tela à toa)
+        ultimoVisto.set(cb, j);
+        try { cb({ exists: !!d, data: () => clone(d) }); } catch (e) { console.error(e); }
+      });
     }
     status();
   }
@@ -79,6 +85,9 @@
   const atual = (id) => vista()[id] || null;
 
   let rodando = null;
+  // resolve (true) depois da primeira leitura da nuvem que deu certo: quem vai gravar algo na abertura espera por ela
+  let primeiraOk;
+  window.gsSincronizou = new Promise((ok) => { primeiraOk = ok; });
   function sincronizar() {
     if (!TOKEN) return Promise.resolve();
     if (rodando) { rodando.denovo = true; return rodando; }
@@ -102,6 +111,7 @@
         if (mudou) { ls.set(K.cache, CACHE); }
         ERRO = ''; ULTIMA = Date.now();
         if (mudou) emitir(); else status();
+        primeiraOk(true);
       } catch (e) {
         ERRO = e.senha ? 'senha' : (navigator.onLine ? 'Não consegui falar com a nuvem agora.' : 'Sem internet.');
         status();
