@@ -1,0 +1,158 @@
+// Feira — conversa com a IA gratuita (OpenRouter). Só dados de comida saem daqui.
+(function (raiz) {
+  'use strict';
+  const URL_IA = 'https://openrouter.ai/api/v1/chat/completions';
+
+  const SISTEMA = 'Você é um planejador de marmitas para uma pessoa no Brasil. Responda SEMPRE e SOMENTE com um objeto JSON válido, sem texto fora dele. Use português do Brasil, receitas caseiras simples com ingredientes de feira e supermercado brasileiros.';
+
+  const REGRAS = [
+    'Monte 4 semanas. Cada semana tem 7 dias, com almoço e janta (14 marmitas por semana, para 1 pessoa).',
+    'Cada semana usa 3 ou 4 preparos, cozinhados todos num dia só e divididos em porções.',
+    'Os dias 4 a 7 de cada semana vão para o congelador: esses pratos precisam congelar bem.',
+    'Um preparo aparece no máximo 4 vezes na semana; nunca no almoço e na janta do mesmo dia; nunca em duas refeições seguidas (a janta de um dia e o almoço do dia seguinte também contam como seguidas).',
+    'Nenhum preparo de uma semana pode aparecer na semana seguinte.',
+    'Ingredientes por porção (1 pessoa), com quantidade numérica e base "g", "ml" ou "un". Quando o ingrediente estiver no catálogo, use o "id" dele e a mesma base.',
+    'Temperos, sal e óleo: quantidades pequenas e realistas por porção.',
+    'Para cada semana, escreva um roteiro do dia de cozinhar em passos curtos e na ordem certa (o que vai primeiro ao fogo, o que fazer enquanto assa, como dividir nos potes).',
+    'Respeite o objetivo e tente caber na meta de gasto do mês com mercado (em reais).',
+    'Pode reaproveitar receitas já salvas citando o "id" delas no plano, sem repeti-las em "receitas".',
+  ].join('\n- ');
+
+  const FORMATO = '{"receitas":[{"id":"r1","nome":"...","congela":true,"ing":[{"id":"arroz","n":"Arroz","q":80,"base":"g"}],"preparo":["passo 1","passo 2"]}],' +
+    '"plano":{"semanas":[{"dias":[{"almoco":"r1","janta":"r2"}],"roteiro":["passo 1"]}]}}';
+
+  function contexto({ objetivo, casa, catalogo, receitas, precos, metaMercado }) {
+    return {
+      objetivo: String(objetivo || ''),
+      casa: (casa && casa.itens) || {},
+      catalogo: (catalogo || []).map((i) => ({ id: i.id, n: i.n, base: i.base, modo: i.modo, ciclo: i.ciclo, cat: i.cat })),
+      receitas: (receitas || []).filter((r) => r && r.ing && r.ing.length).map((r) => ({ id: r.id, nome: r.nome })),
+      precos: precos || {},
+      metaMercado: +metaMercado || 0,
+    };
+  }
+
+  function extrairJSON(txt) {
+    if (typeof txt !== 'string') return null;
+    const s = txt.replace(/```(?:json)?/gi, '');
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    try { return JSON.parse(s.slice(a, b + 1)); } catch (_) { return null; }
+  }
+
+  function erro(code, message) { const e = new Error(message); e.code = code; return e; }
+  const novoId = (() => { let n = 0; return () => 'r' + Date.now().toString(36) + (n++).toString(36); })();
+
+  function limparReceita(r) {
+    return {
+      id: novoId(), nome: String(r.nome || 'Receita'), congela: r.congela !== false,
+      ing: (r.ing || []).filter((g) => g && (g.id || g.n)).map((g) => {
+        const o = { n: String(g.n || g.id), q: +g.q || 0, base: ['g', 'ml', 'un'].includes(g.base) ? g.base : 'g' };
+        if (g.id) o.id = String(g.id);
+        return o;
+      }),
+      preparo: (r.preparo || []).map(String),
+    };
+  }
+
+  function criar({ chave, modelos, fetch: buscar, logica }) {
+    buscar = buscar || (typeof fetch !== 'undefined' ? fetch.bind(raiz) : null);
+    const lista = (modelos || []).filter(Boolean);
+
+    async function chamar(messages, preferido) {
+      if (!chave) throw erro('sem_chave', 'Para a IA montar o cardápio, cole a chave do OpenRouter em Ajustes → Feira (IA).');
+      const ordem = preferido ? [preferido, ...lista.filter((m) => m !== preferido)] : lista;
+      let limite = false;
+      for (const model of ordem) {
+        try {
+          const r = await buscar(URL_IA, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + chave, 'Content-Type': 'application/json', 'X-Title': 'Meus gastos' },
+            body: JSON.stringify({ model, messages, temperature: 0.4 }),
+          });
+          if (r.status === 429) { limite = true; continue; }
+          if (!r.ok) continue;
+          const j = await r.json();
+          const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+          const obj = extrairJSON(txt);
+          if (obj) return { obj, txt, model };
+        } catch (_) { /* tenta o próximo modelo */ }
+      }
+      if (limite) throw erro('limite', 'A IA gratuita chegou no limite de pedidos agora. Tente de novo mais tarde.');
+      throw erro('fora', 'A IA gratuita não respondeu agora. Tente de novo daqui a pouco.');
+    }
+
+    // Pede, confere com a regra e, se precisar, pede de novo uma vez com os erros.
+    async function pedirConferido(messages, montar, conferir) {
+      const r1 = await chamar(messages);
+      let res = montar(r1.obj);
+      let v = res ? conferir(res) : { ok: false, erros: ['A resposta veio sem o formato pedido.'] };
+      if (v.ok) return res;
+      const r2 = await chamar([...messages, { role: 'assistant', content: r1.txt },
+        { role: 'user', content: 'Há problemas na resposta:\n- ' + v.erros.join('\n- ') + '\nCorrija e devolva o JSON completo no mesmo formato.' }], r1.model);
+      res = montar(r2.obj);
+      v = res ? conferir(res) : { ok: false, erros: [] };
+      if (v.ok) return res;
+      throw erro('invalido', 'A IA devolveu um cardápio fora da regra duas vezes. Tente de novo ou use "Montar com receitas salvas".');
+    }
+
+    async function planejarMes(ctx) {
+      const messages = [
+        { role: 'system', content: SISTEMA },
+        { role: 'user', content: 'Regras:\n- ' + REGRAS + '\n\nFormato da resposta (exemplo):\n' + FORMATO + '\n\nDados:\n' + JSON.stringify(ctx) },
+      ];
+      const salvas = (ctx.receitas || []).map((r) => ({ id: r.id, nome: r.nome }));
+      const montar = (obj) => {
+        if (!obj || !Array.isArray(obj.receitas) || !obj.plano || !Array.isArray(obj.plano.semanas)) return null;
+        const mapa = {};
+        const receitas = obj.receitas.map((r) => { const nova = limparReceita(r); mapa[r.id] = nova.id; return nova; });
+        const ref = (id) => mapa[id] || id;
+        const semanas = obj.plano.semanas.map((s) => ({
+          dias: (s.dias || []).map((d) => ({ almoco: ref(d.almoco), janta: ref(d.janta) })),
+          roteiro: (s.roteiro || []).map(String),
+          cozinhado: false,
+        }));
+        return { receitas, plano: { semanas } };
+      };
+      return pedirConferido(messages, montar, (res) => logica.validarPlano(res.plano, [...salvas, ...res.receitas]));
+    }
+
+    async function trocarPrato(ctx, plano, receitas, { semana, dia, refeicao }) {
+      const nome = {};
+      (receitas || []).forEach((r) => { nome[r.id] = r.nome; });
+      const atual = plano.semanas[semana].dias[dia][refeicao];
+      const proibidos = new Set();
+      [semana - 1, semana, semana + 1].forEach((w) => ((plano.semanas[w] && plano.semanas[w].dias) || []).forEach((d) => { proibidos.add(nome[d.almoco]); proibidos.add(nome[d.janta]); }));
+      const messages = [
+        { role: 'system', content: SISTEMA },
+        { role: 'user', content: 'Troque o prato "' + nome[atual] + '" (' + (refeicao === 'almoco' ? 'almoço' : 'janta') + ' do dia ' + (dia + 1) + ', semana ' + (semana + 1) + ') por outro preparo. ' +
+          'Não use nenhum destes: ' + [...proibidos].filter(Boolean).join(', ') + '. ' + (dia >= 3 ? 'Precisa congelar bem. ' : '') +
+          'Ingredientes por porção para 1 pessoa, base "g", "ml" ou "un", usando os ids do catálogo quando houver.\n' +
+          'Formato: {"receita":{"nome":"...","congela":true,"ing":[{"id":"arroz","n":"Arroz","q":80,"base":"g"}],"preparo":["..."]}}\n\nDados:\n' + JSON.stringify(ctx) },
+      ];
+      const montar = (obj) => (obj && obj.receita ? { receita: limparReceita(obj.receita) } : null);
+      const conferir = (res) => {
+        const p = JSON.parse(JSON.stringify(plano));
+        p.semanas[semana].dias[dia][refeicao] = res.receita.id;
+        return logica.validarPlano(p, [...receitas, res.receita]);
+      };
+      return pedirConferido(messages, montar, conferir);
+    }
+
+    async function lerSobra(texto, catalogo) {
+      const r = await chamar([
+        { role: 'system', content: SISTEMA },
+        { role: 'user', content: 'A pessoa falou o que tem em casa. Entenda o trecho abaixo e devolva {"itens":[{"id":"id do catálogo se houver","n":"nome","q":número na base do item,"base":"g|ml|un","nivel":"muito|pouco|acabou"}]}. ' +
+          'Use "nivel" para temperos e coisas sem quantidade dita; use "q" quando houver quantidade. Não invente itens.\n\nCatálogo:\n' +
+          JSON.stringify((catalogo || []).map((i) => ({ id: i.id, n: i.n, base: i.base, modo: i.modo }))) + '\n\nTrecho:\n"""' + String(texto) + '"""' },
+      ]);
+      return Array.isArray(r.obj.itens) ? r.obj.itens : [];
+    }
+
+    return { planejarMes, trocarPrato, lerSobra };
+  }
+
+  const IA = { contexto, criar, extrairJSON };
+  if (typeof module !== 'undefined' && module.exports) module.exports = IA;
+  else raiz.FeiraIA = IA;
+})(typeof window !== 'undefined' ? window : globalThis);
