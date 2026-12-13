@@ -57,13 +57,17 @@
     };
   }
 
-  function criar({ chave, modelos, fetch: buscar, logica, prazoMs = 90000 }) {
+  // modelos gratuitos que enxergam foto (o primeiro que responder vale)
+  const MODELOS_VISAO = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-26b-a4b-it:free', 'meta/muse-ember-1.1:free'];
+
+  function criar({ chave, modelos, modelosVisao, fetch: buscar, logica, prazoMs = 90000 }) {
     buscar = buscar || (typeof fetch !== 'undefined' ? fetch.bind(raiz) : null);
     const lista = (modelos || []).filter(Boolean);
 
-    async function chamar(messages, preferido) {
+    async function chamar(messages, preferido, propria) {
       if (!chave) throw erro('sem_chave', 'Para a IA montar o cardápio, cole a chave do OpenRouter em Ajustes → Feira (IA).');
-      const ordem = preferido ? [preferido, ...lista.filter((m) => m !== preferido)] : lista;
+      const base = propria || lista;
+      const ordem = preferido ? [preferido, ...base.filter((m) => m !== preferido)] : base;
       let limite = false;
       for (const model of ordem) {
         const corta = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -171,7 +175,39 @@
       });
     }
 
-    return { planejarMes, trocarPrato, lerSobra };
+    // Foto do cupom fiscal: loja, data, total e cada linha com preço, ligada ao catálogo quando der.
+    async function lerCupom(imagem, catalogo) {
+      const cat = new Set((catalogo || []).map((i) => i.id));
+      const r = await chamar([
+        { role: 'system', content: SISTEMA },
+        { role: 'user', content: [
+          { type: 'text', text: 'Esta é a foto de um cupom fiscal de supermercado no Brasil. Leia cada produto comprado. ' +
+            'Devolva {"loja":"nome","dt":"AAAA-MM-DD","total":número pago,"itens":[{"id":"id do catálogo se for o mesmo produto","n":"nome como está no cupom","q":quantidade na base do item,"base":"g|ml|un","preco":valor total da linha em reais}]}. ' +
+            'Use o "emb" do catálogo para converter (ex.: arroz 5 kg = 5000 g; 2 latas = 2 un). Desconto vai abatido no preço da linha. ' +
+            'Ignore CPF, forma de pagamento, troco e impostos. Não invente linhas que não estão na foto.\n\nCatálogo:\n' +
+            JSON.stringify((catalogo || []).map((i) => (Object.assign({ id: i.id, n: i.n, base: i.base }, i.emb ? { emb: i.emb } : {})))) },
+          { type: 'image_url', image_url: { url: imagem } },
+        ] },
+      ], null, modelosVisao && modelosVisao.length ? modelosVisao : MODELOS_VISAO);
+      const num = (v) => { const n = typeof v === 'number' ? v : +String(v == null ? '' : v).replace(/\./g, (m, i, t) => (/,\d{1,2}$/.test(t) ? '' : m)).replace(',', '.'); return isFinite(n) ? n : NaN; };
+      const o = r.obj || {};
+      const out = {};
+      if (o.loja) out.loja = String(o.loja).slice(0, 60);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.dt))) out.dt = String(o.dt);
+      if (num(o.total) > 0) out.total = Math.round(num(o.total) * 100) / 100;
+      out.itens = (Array.isArray(o.itens) ? o.itens : []).filter((x) => x && typeof x === 'object' && x.n && num(x.preco) > 0).map((x) => {
+        const it = {};
+        if (x.id && cat.has(String(x.id))) it.id = String(x.id);
+        it.n = String(x.n).slice(0, 80);
+        if (num(x.q) > 0) it.q = num(x.q);
+        if (['g', 'ml', 'un'].includes(x.base)) it.base = x.base;
+        it.preco = Math.round(num(x.preco) * 100) / 100;
+        return it;
+      });
+      return out;
+    }
+
+    return { planejarMes, trocarPrato, lerSobra, lerCupom };
   }
 
   const IA = { contexto, criar, extrairJSON };

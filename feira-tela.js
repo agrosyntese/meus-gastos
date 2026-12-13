@@ -79,6 +79,9 @@
       '.fe-tag.congelador{background:#e3eefc;color:#1d4f91}.fe-tag.geladeira{background:var(--lime);color:var(--g)}',
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
       '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
+      '#feCupomCard .fe-novo{grid-template-columns:1fr 1fr}#feCupomCard label.sub{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}#feCupomCard .fe-in{width:100%;max-width:none;box-sizing:border-box;min-width:0}#feCupomCard .fe-ed .fe-novo>input,#feCupomCard .fe-ed .fe-novo>select{grid-column:1/-1}',
+      '.fe-graf{width:100%;height:auto;display:block;margin:4px 0}.fe-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mut)}.fe-leg i,.fe-barra i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}' +
+      '.fe-barra{display:grid;grid-template-columns:minmax(0,9em) 1fr auto;gap:8px;align-items:center;font-size:14px;padding:6px 0}.fe-trilho{height:8px;background:var(--soft);border-radius:4px;overflow:hidden}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px;white-space:nowrap}',
       '.fe-grupo{font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}',
       '.fe-cfg label{display:block;font-size:14px;color:var(--mut);margin-top:10px}.fe-cfg .fe-in{width:100%;margin-top:4px}',
     ].join('\n');
@@ -94,7 +97,7 @@
     // redesenho por dado novo da nuvem: o que foi digitado e não salvo (fala, total pago, frete…) continua lá
     const digitado = {};
     if (guardar === true) sec.querySelectorAll('textarea[id], input[id]:not([type=checkbox]), select[id]').forEach((el) => { if (el.dataset.mexeu) digitado[el.id] = el.value; });
-    const corpo = parte === 'casa' ? htmlCasa() : parte === 'cardapio' ? htmlCardapio() : parte === 'lista' ? htmlLista() : htmlPrecos();
+    const corpo = lendoCupom || cupom ? htmlCupom() : parte === 'casa' ? htmlCasa() : parte === 'cardapio' ? htmlCardapio() : parte === 'lista' ? htmlLista() : htmlPrecos();
     sec.innerHTML = '<div class="fe-chips" role="tablist">' + PARTES.map(([k, t]) => '<button class="chip' + (k === parte ? ' on' : '') + '" data-parte="' + k + '" role="tab" aria-selected="' + (k === parte) + '">' + t + '</button>').join('') + '</div>' + corpo;
     for (const [id, v] of Object.entries(digitado)) { const el = $(id); if (el) { el.value = v; el.dataset.mexeu = '1'; } }
     if (foco && $(foco)) $(foco).focus();
@@ -517,7 +520,8 @@
       '<div class="fe-novo"><label class="sub">' + (fechando === 'online' ? 'Valor dos itens' : 'Total pago') + '<input class="fe-in" id="feTotal" type="number" inputmode="decimal" step="0.01" min="0" value="' + (soma ? Math.round(soma * 100) / 100 : '') + '"></label>' +
       (fechando === 'online' ? '<label class="sub">Frete<input class="fe-in" id="feFrete" type="number" inputmode="decimal" step="0.01" min="0" value="0"></label>' : '') +
       '<label class="sub">Forma de pagamento<select class="fe-in" id="feForma">' + formas.map((f) => '<option' + (f === ultima ? ' selected' : '') + '>' + esc(f) + '</option>').join('') + '</select></label></div>' +
-      '<div class="fe-acts"><button class="btn" id="feFecharNao">Cancelar</button><button class="btn pri" id="feFecharOk"' + (ocupado ? ' disabled' : '') + '>Lançar</button></div></div>';
+      '<div class="fe-acts"><button class="btn" id="feCupomFechar">Ler o cupom pela foto</button><button class="btn" id="feFecharNao">Cancelar</button><button class="btn pri" id="feFecharOk"' + (ocupado ? ' disabled' : '') + '>Lançar</button></div>' +
+      '<p class="sub" style="margin:8px 0 0">Com a foto, cada produto e preço fica guardado. ' + AVISO_FOTO + '</p></div>';
   }
 
   async function fecharCompra() {
@@ -611,6 +615,222 @@
       await salvarDoc('lista', lista);
     }
   }
+  // ---------- Foto do cupom ----------
+  let cupom = null;        // cupom lido, esperando conferência
+  let lendoCupom = false;
+  const AVISO_FOTO = 'A foto vai para a IA gratuita. Se o cupom tiver seu CPF, dobre essa parte antes de fotografar.';
+  function pedirFoto(deFechar) {
+    if (!ia()) { toast('Para ler a foto, cole a chave do OpenRouter em Ajustes → Feira (IA).'); return; }
+    if (lendoCupom) return;
+    let inp = document.getElementById('feFotoInput');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'feFotoInput'; inp.hidden = true;
+      document.body.appendChild(inp);
+    }
+    inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ''; if (f) lerFoto(f, deFechar); };
+    inp.click();
+  }
+  // diminui a foto no próprio celular (menos dados, resposta mais rápida)
+  function encolher(arquivo) {
+    return new Promise((ok, falha) => {
+      const url = URL.createObjectURL(arquivo);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        ok(cv.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); falha(new Error('Não consegui abrir essa foto.')); };
+      img.src = url;
+    });
+  }
+  function ultimaForma() { return (((E.historico && E.historico.compras) || []).slice(-1)[0] || {}).forma || 'Débito'; }
+  async function lerFoto(arquivo, deFechar) {
+    const cliente = ia();
+    if (!cliente) return;
+    lendoCupom = true; desenhar();
+    try {
+      const r = await cliente.lerCupom(await encolher(arquivo), cat());
+      if (!r.itens.length) { toast('Não consegui ler os produtos. Tente uma foto mais de perto, reta e com luz.'); return; }
+      const soma = r.itens.reduce((s, i) => s + i.preco, 0);
+      cupom = { deFechar: !!deFechar, loja: r.loja || '', dt: r.dt && r.dt <= hoje() ? r.dt : hoje(), total: r.total || Math.round(soma * 100) / 100,
+        forma: ultimaForma(), itens: r.itens.map((x) => Object.assign({ id: '' }, x)) };
+    } catch (e) { toast(e.message || 'Não consegui ler a foto. Tente de novo.'); }
+    finally { lendoCupom = false; desenhar(); }
+  }
+  function baseDe(it) { const c = it.id && itemDe(it.id); return (c && c.base) || it.base || 'un'; }
+  function htmlCupom() {
+    if (lendoCupom) return '<div class="card"><h3>Lendo o cupom…</h3><p class="sub">A IA gratuita pode levar até um minuto. Pode deixar o app aberto.</p></div>';
+    const c = cupom;
+    const soma = Math.round(c.itens.reduce((s, i) => s + (+i.preco || 0), 0) * 100) / 100;
+    const nomes = cat().slice().sort((a, b) => a.n.localeCompare(b.n, 'pt'));
+    const opcoes = (sel) => '<option value="">não está no catálogo</option>' + nomes.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === sel ? ' selected' : '') + '>' + esc(i.n) + '</option>').join('');
+    const formas = app().FORMAS || ['Pix', 'Débito', 'Dinheiro'];
+    let h = '<div class="card" id="feCupomCard"><h3>Conferir o cupom</h3><p class="sub">Veja se a IA leu certo e corrija o que precisar. Ao salvar, o total entra em Mercado no Meus gastos e os itens vão para o Em casa.</p>' +
+      '<div class="fe-novo"><label class="sub">Loja<input class="fe-in" data-cp="loja" value="' + esc(c.loja) + '"></label>' +
+      '<label class="sub">Data<input class="fe-in" type="date" data-cp="dt" value="' + esc(c.dt) + '"></label>' +
+      '<label class="sub">Total pago<input class="fe-in" type="number" inputmode="decimal" step="0.01" min="0" data-cp="total" value="' + (c.total || '') + '"></label>' +
+      '<label class="sub">Forma de pagamento<select class="fe-in" data-cp="forma">' + formas.map((f) => '<option' + (f === c.forma ? ' selected' : '') + '>' + esc(f) + '</option>').join('') + '</select></label></div>';
+    c.itens.forEach((it, i) => {
+      h += '<div class="fe-row fe-ed"><span class="fe-novo">' +
+        '<input class="fe-in" data-ci="' + i + '" data-k="n" value="' + esc(it.n) + '" aria-label="Produto no cupom">' +
+        '<select class="fe-in" data-ci="' + i + '" data-k="id" aria-label="Item do catálogo">' + opcoes(it.id) + '</select>' +
+        '<label class="sub">Quantidade (' + baseDe(it) + ')<input class="fe-in" type="number" inputmode="decimal" min="0" data-ci="' + i + '" data-k="q" value="' + (it.q > 0 ? it.q : '') + '"></label>' +
+        '<label class="sub">Preço<input class="fe-in" type="number" inputmode="decimal" step="0.01" min="0" data-ci="' + i + '" data-k="preco" value="' + (it.preco || '') + '"></label>' +
+        '</span><button class="fe-x" data-cdel="' + i + '" aria-label="Tirar ' + esc(it.n) + '">×</button></div>';
+    });
+    const dif = Math.round(((+c.total || 0) - soma) * 100) / 100;
+    h += '<p class="sub" style="margin-top:10px">Soma das linhas: <b>' + brl(soma) + '</b>' + (Math.abs(dif) >= 0.05 ? ' · diferença de ' + brl(dif) + ' para o total (desconto, sacola ou linha que a IA não leu)' : '') + '</p>' +
+      '<div class="fe-acts"><button class="btn" id="feCupomNao">Cancelar</button><button class="btn pri" id="feCupomOk"' + (ocupado ? ' disabled' : '') + '>Salvar compra</button></div></div>';
+    return h;
+  }
+  function mudarCupom(t) {
+    if (t.dataset.cp) { cupom[t.dataset.cp] = t.dataset.cp === 'total' ? +String(t.value).replace(',', '.') || 0 : t.value; desenhar(); return true; }
+    if (t.dataset.ci == null) return false;
+    const it = cupom.itens[+t.dataset.ci];
+    const k = t.dataset.k;
+    if (k === 'q' || k === 'preco') it[k] = t.value === '' ? null : +String(t.value).replace(',', '.');
+    else it[k] = t.value;
+    if (k !== 'n') desenhar();
+    return true;
+  }
+  async function salvarCupom() {
+    if (ocupado) { toast('Salvando, espere um instante.'); return; }
+    const c = cupom;
+    const total = Math.round((+c.total || 0) * 100) / 100;
+    if (!(total > 0)) { toast('Digite o total pago.'); return; }
+    const itens = c.itens.filter((it) => String(it.n || '').trim() && +it.preco > 0);
+    if (!itens.length) { toast('Nenhum item com preço para salvar.'); return; }
+    ocupado = true; desenhar();
+    try {
+      const dt = /^\d{4}-\d{2}-\d{2}$/.test(c.dt) ? c.dt : hoje();
+      const d = 'Mercado' + (c.loja ? ' — ' + c.loja.trim() : '');
+      const { id: lanc } = await col.add({ t: 'saida', d, c: 'Mercado', v: total, dt, f: c.forma, p: true, pg: dt, o: 'feira', ts: Date.now() });
+      const compra = { id: 'c' + Date.now().toString(36), dt, tipo: c.deFechar && E.lista ? E.lista.tipo : 'avulsa', total, frete: 0, forma: c.forma, lanc, foto: true,
+        itens: itens.map((it) => {
+          const o = { n: String(it.n).trim(), onde: 'mercado', preco: Math.round(+it.preco * 100) / 100, base: baseDe(it) };
+          if (it.id) o.id = it.id;
+          if (+it.q > 0) o.q = +it.q;
+          return o;
+        }) };
+      if (c.loja) compra.loja = c.loja.trim();
+      if (c.deFechar && E.lista && E.lista.tipo === 'semana') compra.semana = E.lista.semana;
+      const h = clone(E.historico) || { contagens: [], compras: [] };
+      h.compras = [...(h.compras || []), compra];
+      await salvarDoc('historico', h);
+      const casa = L.entrarCompra(E.casa, compra, cat());
+      casa.dt = casa.dt || dt;
+      await salvarDoc('casa', casa);
+      if (c.deFechar && E.lista) {
+        const ids = new Set(compra.itens.map((i) => i.id).filter(Boolean));
+        const lista = clone(E.lista);
+        lista.linhas = (lista.linhas || []).filter((l) => !(l.id && ids.has(l.id)));
+        await salvarDoc('lista', lista);
+        fechando = null;
+      }
+      cupom = null;
+      toast('Compra de ' + brl(total) + ' salva e lançada em Mercado.');
+    } catch (e) { toast('Não consegui salvar. Tente de novo.'); }
+    finally { ocupado = false; desenhar(); }
+  }
+
+  // ---------- Gastos com mercado (gráfico) ----------
+  // grupos fixos (cor segue o grupo, nunca a posição); paleta validada com contraste baixo → legenda e valores sempre escritos
+  const GRUPOS = [['Comida', '#257de0'], ['Carnes', '#f47230'], ['Frutas e verduras', '#00b894'], ['Limpeza', '#f2a600'], ['Higiene', '#ee7fac'], ['Outros', '#9aa5a1']];
+  const COR = Object.fromEntries(GRUPOS);
+  function grupoDe(c) {
+    const n = L.normalizar(c);
+    if (n === 'carnes') return 'Carnes';
+    if (n === 'hortifruti') return 'Frutas e verduras';
+    if (n === 'limpeza') return 'Limpeza';
+    if (n === 'higiene') return 'Higiene';
+    if (['graos', 'mercearia', 'padaria', 'ovos e laticinios', 'temperos'].includes(n)) return 'Comida';
+    return 'Outros';
+  }
+  function emGrupos(porCat) {
+    const g = {};
+    for (const [c, v] of Object.entries(porCat || {})) { const k = grupoDe(c); g[k] = Math.round(((g[k] || 0) + v) * 100) / 100; }
+    return g;
+  }
+  let mesVer = null;
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const mesCurto = (m) => MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
+  function grafico(meses, ver) {
+    const W = 320, H = 170, topo = 22, base = 140, larg = Math.min(40, (W - 20) / meses.length - 14);
+    const max = Math.max(...meses.map((m) => m.total), 1);
+    const passo = (W - 20) / meses.length;
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="fe-graf" role="img" aria-label="Gasto com mercado por mês">' +
+      '<line x1="8" x2="' + (W - 8) + '" y1="' + base + '" y2="' + base + '" stroke="#e4e9e6"/>';
+    meses.forEach((m, i) => {
+      const x = 10 + i * passo + (passo - larg) / 2;
+      const g = emGrupos(m.porCat);
+      let y = base;
+      const partes = GRUPOS.filter(([k]) => g[k] > 0);
+      partes.forEach(([k, cor], j) => {
+        const alt = (g[k] / max) * (base - topo);
+        const h2 = Math.max(alt - (j < partes.length - 1 ? 2 : 0), 1);
+        y -= alt;
+        s += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + larg.toFixed(1) + '" height="' + h2.toFixed(1) + '" rx="' + (j === partes.length - 1 ? 3 : 0) + '" fill="' + cor + '"><title>' + esc(mesCurto(m.mes) + ' · ' + k + ': ' + brl(g[k])) + '</title></rect>';
+      });
+      const meio = (x + larg / 2).toFixed(1);
+      s += '<text x="' + meio + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="10" fill="#5f6e68">' + esc(brl(m.total).replace(/\s/g, ' ').replace(',00', '')) + '</text>' +
+        '<text x="' + meio + '" y="' + (base + 16) + '" text-anchor="middle" font-size="11" font-weight="' + (m.mes === ver ? 700 : 400) + '" fill="' + (m.mes === ver ? '#14211d' : '#5f6e68') + '">' + mesCurto(m.mes) + '</text>';
+    });
+    return s + '</svg>';
+  }
+  function linhaFina(serie) {
+    const W = 72, H = 24;
+    const v = serie.map((p) => p.porUn), mn = Math.min(...v), mx = Math.max(...v);
+    const px = (i) => 3 + (i * (W - 6)) / (serie.length - 1);
+    const py = (x) => (mx === mn ? H / 2 : 3 + (1 - (x - mn) / (mx - mn)) * (H - 6));
+    const pts = v.map((x, i) => px(i).toFixed(1) + ',' + py(x).toFixed(1)).join(' ');
+    return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<circle cx="' + px(v.length - 1).toFixed(1) + '" cy="' + py(v[v.length - 1]).toFixed(1) + '" r="3" fill="#257de0" stroke="#fff" stroke-width="2"/></svg>';
+  }
+  function precoUn(porUn, base) {
+    if (base === 'g') return brl(porUn * 1000) + '/kg';
+    if (base === 'ml') return brl(porUn * 1000) + '/L';
+    return brl(porUn) + '/un';
+  }
+  function htmlGastos() {
+    const meses = L.gastosPorMes(E.historico, cat());
+    let h = '<div class="card"><h3>Gastos com mercado</h3>' +
+      '<p class="sub">Tire foto do cupom e a IA lê cada produto e preço. ' + esc(AVISO_FOTO) + '</p>' +
+      '<button class="btn pri" id="feCupomFoto" style="width:100%;margin-bottom:12px">Registrar compra pela foto</button>';
+    if (!meses.length) return h + '<p class="sub">Ainda não há compras registradas.</p></div>';
+    const ult = meses.slice(-6);
+    const ver = mesVer && meses.some((m) => m.mes === mesVer) ? mesVer : ult[ult.length - 1].mes;
+    const usados = new Set(ult.flatMap((m) => Object.keys(emGrupos(m.porCat))));
+    h += '<div class="fe-leg">' + GRUPOS.filter(([k]) => usados.has(k)).map(([k, cor]) => '<span><i style="background:' + cor + '"></i>' + k + '</span>').join('') + '</div>' +
+      grafico(ult, ver) +
+      '<div class="fe-chips" role="group" aria-label="Mês">' + ult.map((m) => '<button class="chip' + (m.mes === ver ? ' on' : '') + '" data-mesver="' + m.mes + '" aria-pressed="' + (m.mes === ver) + '">' + mesCurto(m.mes) + '</button>').join('') + '</div>';
+    const g = L.gastosDoMes(E.historico, cat(), ver);
+    const grupos = Object.entries(emGrupos(Object.fromEntries(g.cats.map((c) => [c.cat, c.v])))).sort((a, b) => b[1] - a[1]);
+    h += '<div class="fe-grupo">Onde mais gastei em ' + mesCurto(ver) + ' · ' + brl(g.total) + '</div>';
+    grupos.forEach(([k, v]) => {
+      const pct = g.total ? Math.round((v / g.total) * 100) : 0;
+      h += '<div class="fe-barra"><span><i style="background:' + COR[k] + '"></i>' + k + '</span><span class="fe-trilho"><b style="width:' + pct + '%;background:' + COR[k] + '"></b></span><span class="fe-val">' + brl(v) + ' · ' + pct + '%</span></div>';
+    });
+    if (g.itens.length) {
+      h += '<div class="fe-grupo">Itens que mais pesaram</div>';
+      g.itens.slice(0, 10).forEach((it) => {
+        const serie = it.id ? L.precoNoTempo(E.historico, it.id) : [];
+        const base = (it.id && itemDe(it.id) && itemDe(it.id).base) || 'un';
+        let nota = '';
+        if (serie.length >= 2) {
+          const a = serie[0].porUn, b = serie[serie.length - 1].porUn, d = Math.round(((b - a) / a) * 100);
+          nota = precoUn(b, base) + (d ? ' · ' + (d > 0 ? 'subiu ' : 'caiu ') + Math.abs(d) + '% desde ' + dataBR(serie[0].dt) : ' · mesmo preço');
+        } else if (serie.length === 1) nota = precoUn(serie[0].porUn, base);
+        h += '<div class="fe-row"><span class="nm">' + esc(it.n) + (nota ? '<small>' + esc(nota) + '</small>' : '') + '</span>' + (serie.length >= 2 ? linhaFina(serie) : '') + '<b>' + brl(it.v) + '</b></div>';
+      });
+    }
+    return h + '</div>';
+  }
+
   // ---------- Preços e consumo ----------
   function ultimosPrecos(id) {
     const out = {};
@@ -628,7 +848,7 @@
     const cons = L.consumo(E.historico, cat());
     const grupos = {};
     cat().forEach((it) => { (grupos[it.cat || 'outros'] = grupos[it.cat || 'outros'] || []).push(it); });
-    let h = '<div class="card"><h3>Itens, preços e lista de sempre</h3><p class="sub">Em "todo mês", diga quantas embalagens você compra sempre: a compra do mês já pede isso, descontando o que tem em casa. Ao lado, o último preço pago em cada lugar e onde você compra.</p>';
+    let h = htmlGastos() + '<div class="card"><h3>Itens, preços e lista de sempre</h3><p class="sub">Em "todo mês", diga quantas embalagens você compra sempre: a compra do mês já pede isso, descontando o que tem em casa. Ao lado, o último preço pago em cada lugar e onde você compra.</p>';
     if (!cat().length) return h + '<p class="sub">O catálogo ainda está vazio.</p></div>';
     Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt')).forEach((g) => {
       h += '<div class="fe-grupo">' + esc(g) + '</div>';
@@ -705,6 +925,12 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.parte) { parte = b.dataset.parte; desenhar(); return; }
+      if (b.dataset.mesver) { mesVer = b.dataset.mesver; desenhar(); return; }
+      if (b.id === 'feCupomFoto') return pedirFoto(false);
+      if (b.id === 'feCupomFechar') return pedirFoto(true);
+      if (b.id === 'feCupomNao') { cupom = null; desenhar(); return; }
+      if (b.id === 'feCupomOk') return salvarCupom();
+      if (b.dataset.cdel != null && cupom) { cupom.itens.splice(+b.dataset.cdel, 1); desenhar(); return; }
       if (b.id === 'feLer') return entender();
       if (b.id === 'feMic') return microfone(b);
       if (b.id === 'feDescartar') { rasc = null; desenhar(); return; }
@@ -717,6 +943,7 @@
     });
     sec.addEventListener('change', (e) => {
       const t = e.target;
+      if (cupom && mudarCupom(t)) return;
       if (t.dataset.i != null && rasc) {
         const l = rasc.linhas[+t.dataset.i], item = Object.assign({}, itemDe(l.id), { modo: modoDe(l) });
         if (t.dataset.k === 'nome') { l.n = t.value; return; }

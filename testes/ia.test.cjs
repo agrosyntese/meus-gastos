@@ -160,3 +160,28 @@ test('a IA sabe da lista de sempre: a meta do mês também paga ela', async () =
   await cliente(f).planejarMes(c);
   assert.match(f.pedidos[0].corpo.messages[1].content, /lista de sempre/i);
 });
+
+test('lerCupom manda a foto para um modelo que enxerga e devolve só linhas com preço', async () => {
+  const resposta = JSON.stringify({ loja: 'Supermercados BH', dt: '2026-12-13', total: '57,40', itens: [
+    { id: 'arroz', n: 'ARROZ TIO JOAO 5KG', q: 5000, base: 'g', preco: 24.9 },
+    { id: 'naoexiste', n: 'CHOCOLATE', q: 1, base: 'un', preco: '8,5' },
+    { n: 'SACOLA', preco: 0 }, { n: 'sem preço' }, 'lixo',
+  ] });
+  const f = falso([{ status: 200, conteudo: resposta }]);
+  const r = await cliente(f).lerCupom('data:image/jpeg;base64,AAA', CAT);
+  const msg = f.pedidos[0].corpo.messages[1];
+  assert.ok(Array.isArray(msg.content));
+  assert.deepEqual(msg.content.find((p) => p.type === 'image_url').image_url, { url: 'data:image/jpeg;base64,AAA' });
+  assert.match(f.pedidos[0].corpo.model, /gemma|vl|muse/);
+  assert.deepEqual(r, { loja: 'Supermercados BH', dt: '2026-12-13', total: 57.4, itens: [
+    { id: 'arroz', n: 'ARROZ TIO JOAO 5KG', q: 5000, base: 'g', preco: 24.9 },
+    { n: 'CHOCOLATE', q: 1, base: 'un', preco: 8.5 },
+  ] });
+});
+
+test('lerCupom: data estranha fica de fora e sem chave avisa', async () => {
+  const f = falso([{ status: 200, conteudo: '{"dt":"13/12","total":10,"itens":[{"n":"X","preco":10}]}' }]);
+  const r = await cliente(f).lerCupom('data:image/jpeg;base64,AAA', CAT);
+  assert.equal(r.dt, undefined);
+  await assert.rejects(cliente(f, '').lerCupom('data:x', CAT), (e) => e.codigo === 'sem_chave' || /chave/i.test(e.message));
+});

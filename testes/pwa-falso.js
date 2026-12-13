@@ -49,9 +49,11 @@
     await new Promise((ok) => setTimeout(ok, 300));
     if (localStorage.getItem('ia-fora')) return { ok: false, status: 503, json: async () => ({}), text: async () => '' };
     const corpo = JSON.parse(op.body);
-    const pedido = corpo.messages.map((m) => m.content).join('\n');
+    const pedido = corpo.messages.map((m) => (Array.isArray(m.content) ? m.content.map((x) => x.text || '').join(' ') : m.content)).join('\n');
     let resp;
     if (/Troque o prato/.test(pedido)) resp = { receita: { nome: 'Peixe assado com batata', congela: true, ing: [{ n: 'Peixe', q: 150, base: 'g' }, { id: 'sal', n: 'Sal', q: 1, base: 'g' }], preparo: ['Tempere o peixe.', 'Asse por 25 minutos.'] } };
+    else if (/cupom fiscal/.test(pedido)) resp = { loja: 'Supermercados BH', dt: '2026-12-13', total: 61.3, itens: [
+      { id: 'arroz', n: 'ARROZ TIO JOAO 5KG', q: 5000, base: 'g', preco: 26.9 }, { id: 'frango', n: 'FILE PEITO FGO KG', q: 1200, base: 'g', preco: 26.4 }, { n: 'CHOCOLATE AO LEITE', q: 1, base: 'un', preco: 8 }] };
     else if (/quanto tem em casa agora/.test(pedido)) resp = { itens: [{ id: 'arroz', n: 'Arroz', q: 4000, base: 'g' }, { id: 'cafe', n: 'Café', nivel: 'pouco' }, { n: 'Cúrcuma', nivel: 'muito' }] };
     else resp = { receitas: window.SEMENTE.receitas, plano: { semanas: window.SEMENTE.plano.semanas } };
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '```json\n' + JSON.stringify(resp) + '\n```' } }] }), text: async () => '' };

@@ -360,7 +360,66 @@
     return ultimo.online.porUn < ultimo.mercado.porUn ? 'online' : 'mercado';
   }
 
-  const L = { normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra,
+  // ---------- gastos (aba Preços) ----------
+  const centavos = (v) => Math.round(v * 100) / 100;
+  const somar = (o, k, v) => { if (v) o[k] = centavos((o[k] || 0) + v); };
+  function catDe(it, cat) { return (it.id && cat[it.id] && cat[it.id].cat) || it.cat || 'outros'; }
+  function mapaCat(catalogo) { const c = {}; (catalogo || []).forEach((i) => { c[i.id] = i; }); return c; }
+
+  // Por mês: total pago e quanto foi em cada categoria. O que o cupom não detalhou vira "sem detalhe".
+  function gastosPorMes(historico, catalogo) {
+    const cat = mapaCat(catalogo);
+    const meses = {};
+    for (const c of (historico && historico.compras) || []) {
+      const mes = String(c.dt || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+      const m = meses[mes] || (meses[mes] = { mes, total: 0, porCat: {} });
+      const total = +c.total || 0;
+      m.total = centavos(m.total + total);
+      let usado = 0;
+      for (const it of c.itens || []) {
+        const v = +it.preco > 0 ? +it.preco : 0;
+        somar(m.porCat, catDe(it, cat), v);
+        usado += v;
+      }
+      const frete = Math.min(+c.frete || 0, Math.max(0, total - usado));
+      somar(m.porCat, 'frete', frete);
+      const resto = centavos(total - usado - frete);
+      if (resto > 0) somar(m.porCat, 'sem detalhe', resto);
+    }
+    return Object.values(meses).sort((a, b) => (a.mes < b.mes ? -1 : 1));
+  }
+
+  // "Onde mais gastei" no mês: categorias e itens, do maior para o menor.
+  function gastosDoMes(historico, catalogo, mes) {
+    const m = gastosPorMes(historico, catalogo).find((x) => x.mes === mes);
+    if (!m) return { total: 0, cats: [], itens: [] };
+    const itens = {};
+    for (const c of (historico && historico.compras) || []) {
+      if (String(c.dt || '').slice(0, 7) !== mes) continue;
+      for (const it of c.itens || []) {
+        if (!(+it.preco > 0)) continue;
+        const k = it.id || 'n:' + normalizar(it.n);
+        const o = itens[k] || (itens[k] = { id: it.id || null, n: (it.id && mapaCat(catalogo)[it.id] && mapaCat(catalogo)[it.id].n) || it.n, v: 0 });
+        o.v = centavos(o.v + +it.preco);
+      }
+    }
+    const desc = (a, b) => b.v - a.v;
+    return { total: m.total, cats: Object.entries(m.porCat).map(([cat, v]) => ({ cat, v })).sort(desc), itens: Object.values(itens).sort(desc) };
+  }
+
+  // Preço por unidade da base (por g, ml ou un) em cada compra do item, por data.
+  function precoNoTempo(historico, id) {
+    const out = [];
+    for (const c of (historico && historico.compras) || []) {
+      for (const it of c.itens || []) {
+        if (it.id === id && +it.preco > 0 && +it.q > 0) out.push({ dt: c.dt, porUn: Math.round((+it.preco / +it.q) * 1e6) / 1e6 });
+      }
+    }
+    return out.sort((a, b) => (a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0));
+  }
+
+  const L = { gastosPorMes, gastosDoMes, precoNoTempo, normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra,
     validarPlano, geladeiraOuCongelador, planoLocal, consumo, lugarMaisBarato, hojeISO };
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
   else raiz.FeiraLogica = L;
