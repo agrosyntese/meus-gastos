@@ -80,6 +80,7 @@
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
       '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '#feCupomCard .fe-novo{grid-template-columns:1fr 1fr}#feCupomCard label.sub{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}#feCupomCard .fe-in{width:100%;max-width:none;box-sizing:border-box;min-width:0}#feCupomCard .fe-ed .fe-novo>input,#feCupomCard .fe-ed .fe-novo>select{grid-column:1/-1}',
+      '.fe-tit{font-weight:700;margin:12px 0 2px}' +
       '.fe-secao{display:flex;justify-content:space-between;border-bottom:2px solid var(--line);padding-bottom:4px;margin-top:18px}.fe-secao+.fe-row{border-top:0}' +
       '.fe-big{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px}.fe-meta{display:grid;gap:4px;margin:0 0 6px}.fe-trilho{display:block;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:6px}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px}' +
       '.fe-lin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;font:inherit;color:inherit;min-height:48px;align-items:center;cursor:pointer}.fe-lt{display:flex;flex-direction:column;min-width:0}.fe-lt small,.fe-lv small{color:var(--mut);font-size:13px}.fe-lv{display:flex;align-items:center;gap:8px;white-space:nowrap}.fe-seta{color:var(--mut);font-size:12px;width:12px}.fe-bol{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}' +
@@ -373,9 +374,17 @@
     for (const [id, n] of Object.entries(vezes)) {
       const r = receitaDe(id);
       if (!r) continue;
-      h += '<details class="fe-row" style="display:block"><summary class="nm">' + esc(r.nome) + ' · ' + n + ' porções' + (r.congela ? '' : ' <span class="fe-tag">não congela</span>') + '</summary>' +
-        (r.ing && r.ing.length ? '<ul>' + r.ing.map((g) => '<li>' + esc(g.n) + ': ' + fmtQ(g.q * n, g.base) + '</li>').join('') + '</ul>' : '<p class="sub">Sem ingredientes ainda (receita antiga). Peça para a IA planejar de novo para completar.</p>') +
-        (r.preparo && r.preparo.length ? '<ol>' + r.preparo.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '') + '</details>';
+      const m = L.porMarmita(r);
+      const total = m.partes.reduce((s, p) => s + (p.g || 0), 0);
+      h += '<details class="fe-row" style="display:block"><summary class="nm">' + esc(r.nome) + ' · ' + n + (n === 1 ? ' marmita' : ' marmitas') + (r.congela ? '' : ' <span class="fe-tag">não congela</span>') + '</summary>' +
+        (r.ing && r.ing.length
+          ? '<p class="fe-tit">Para cozinhar (cru, tudo de uma vez para as ' + n + ')</p><ul>' + r.ing.map((g) => '<li>' + esc(g.n) + ': ' + fmtQ(g.q * n, g.base) + '</li>').join('') + '</ul>' +
+            (m.partes.length ? '<p class="fe-tit">Em cada marmita (já pronto)' + (total ? ' · uns ' + total + ' g' : '') + '</p><ul>' +
+              m.partes.map((p) => '<li><b>' + esc(p.n) + ':</b> ' + (p.un != null ? p.un + (p.un === 1 ? ' unidade' : ' unidades') : p.g + ' g') + (p.medida ? ' <span class="sub">(' + p.medida + ')</span>' : '') + '</li>').join('') + '</ul>' +
+              (m.molho.length ? '<p class="sub">O resto (' + esc(m.molho.join(', ').toLowerCase()) + ') vira molho e tempero: divida igual entre os ' + n + ' potes.</p>' : '') +
+              '<p class="sub">Sem balança: divida cada panela em ' + n + ' partes iguais. Os pesos são aproximados.</p>' : '')
+          : '<p class="sub">Sem ingredientes ainda (receita antiga). Peça para a IA planejar de novo para completar.</p>') +
+        (r.preparo && r.preparo.length ? '<p class="fe-tit">Como fazer</p><ol>' + r.preparo.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '') + '</details>';
     }
     h += '</div>';
     if (S.roteiro && S.roteiro.length) h += '<div class="card"><h3>Roteiro do dia de cozinhar</h3><ol>' + S.roteiro.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' +

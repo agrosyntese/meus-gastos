@@ -431,7 +431,34 @@
     return out.sort((a, b) => (a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0));
   }
 
-  const L = { gastosPorMes, gastosDoMes, precoNoTempo, normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra,
+  // Quanto vai em cada marmita, já pronto. Cru → cozido: arroz e feijão incham, carne perde água.
+  const RENDE = {
+    arroz: [2.5, 'Arroz cozido', 'colher'], feijao: [2.5, 'Feijão cozido (com caldo)', 'concha'], macarrao: [2.3, 'Macarrão cozido'],
+    'carne-moida': [0.7, 'Carne moída (pronta)'], acem: [0.65, 'Acém (pronto)'], 'costela-carneiro': [0.6, 'Costela (pronta, com osso)'],
+    frango: [0.75, 'Filé de frango (pronto)'], coxinha: [0.7, 'Coxinha da asa (pronta)'], suino: [0.75, 'Bisteca (pronta)'],
+    figado: [0.75, 'Fígado (pronto)'], camarao: [0.8, 'Camarão (pronto)'],
+    batata: [0.95, 'Batata (cozida)'], abobora: [0.9, 'Abóbora (cozida)'], cenoura: [0.9, 'Cenoura (cozida)'], repolho: [0.5, 'Repolho (refogado)', null, 1200], bacon: [0.4, 'Bacon (frito)'], ervilha: [0.65, 'Ervilha (escorrida)'],
+  };
+  const MEDIDA = { colher: [45, 'colher de servir', 'colheres de servir'], concha: [120, 'concha', 'conchas'] };
+  function porMarmita(receita) {
+    const partes = [], molho = [];
+    for (const g of (receita && receita.ing) || []) {
+      const r = RENDE[g.id];
+      if (g.id === 'ovos' || g.id === 'ovo') { partes.push({ n: 'Ovo', un: g.q }); continue; }
+      const cru = g.base === 'g' || g.base === 'ml' ? g.q : g.base === 'un' && r && r[3] ? g.q * r[3] : null; // r[3]: gramas por unidade
+      if (!r || cru == null) { molho.push(g.n); continue; }
+      const p = { n: r[1], g: Math.round((cru * r[0]) / 5) * 5 };
+      if (r[2]) {
+        const [peso, um, varios] = MEDIDA[r[2]];
+        const x = Math.max(0.5, Math.round((p.g / peso) * 2) / 2);
+        p.medida = '≈ ' + String(x).replace('.', ',') + ' ' + (x <= 1 ? um : varios);
+      }
+      partes.push(p);
+    }
+    return { partes, molho };
+  }
+
+  const L = { porMarmita, gastosPorMes, gastosDoMes, precoNoTempo, normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra,
     validarPlano, geladeiraOuCongelador, planoLocal, consumo, lugarMaisBarato, hojeISO };
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
   else raiz.FeiraLogica = L;
