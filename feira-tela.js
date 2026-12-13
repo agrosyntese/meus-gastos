@@ -80,6 +80,7 @@
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
       '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '#feCupomCard .fe-novo{grid-template-columns:1fr 1fr}#feCupomCard label.sub{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}#feCupomCard .fe-in{width:100%;max-width:none;box-sizing:border-box;min-width:0}#feCupomCard .fe-ed .fe-novo>input,#feCupomCard .fe-ed .fe-novo>select{grid-column:1/-1}',
+      '.fe-secao{display:flex;justify-content:space-between;border-bottom:2px solid var(--line);padding-bottom:4px;margin-top:18px}.fe-secao+.fe-row{border-top:0}' +
       '.fe-big{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px}.fe-meta{display:grid;gap:4px;margin:0 0 6px}.fe-trilho{display:block;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:6px}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px}' +
       '.fe-lin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;font:inherit;color:inherit;min-height:48px;align-items:center;cursor:pointer}.fe-lt{display:flex;flex-direction:column;min-width:0}.fe-lt small,.fe-lv small{color:var(--mut);font-size:13px}.fe-lv{display:flex;align-items:center;gap:8px;white-space:nowrap}.fe-seta{color:var(--mut);font-size:12px;width:12px}.fe-bol{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}' +
       '.fe-det{background:var(--soft);border-radius:10px;padding:4px 12px 10px;margin:0 0 8px}.fe-sub{padding:10px 0;min-height:44px}.fe-det .fe-lin:first-child{border-top:0}.fe-hl{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}.fe-hl:first-child{border-top:0}.fe-hl small{color:var(--mut)}.fe-hist{display:flex;gap:12px;align-items:center;justify-content:space-between}.fe-hist>div{flex:1}' +
@@ -482,6 +483,28 @@
       (l.extra ? '<button class="fe-x" data-lx="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button>' : '') + '</div>';
   }
 
+  // seções da lista na ordem de um passeio pelo mercado
+  const SECOES = ['Frutas e verduras', 'Carnes', 'Leite, ovos e pão', 'Mercearia', 'Temperos', 'Higiene', 'Limpeza', 'Outros'];
+  function secaoDe(l) {
+    const n = L.normalizar((l.id && itemDe(l.id) && itemDe(l.id).cat) || '');
+    if (n === 'hortifruti') return 'Frutas e verduras';
+    if (n === 'carnes') return 'Carnes';
+    if (n === 'ovos e laticinios' || n === 'padaria') return 'Leite, ovos e pão';
+    if (n === 'graos' || n === 'mercearia') return 'Mercearia';
+    if (n === 'temperos') return 'Temperos';
+    if (n === 'higiene') return 'Higiene';
+    if (n === 'limpeza') return 'Limpeza';
+    return 'Outros';
+  }
+  function linhasPorSecao(arr) {
+    const por = {};
+    arr.forEach((par) => { (por[secaoDe(par[0])] = por[secaoDe(par[0])] || []).push(par); });
+    return SECOES.filter((k) => por[k]).map((k) => {
+      const itens = por[k].sort((x, y) => String(x[0].n).localeCompare(String(y[0].n), 'pt'));
+      const feitos = itens.filter(([l]) => l.marcado).length;
+      return '<div class="fe-grupo fe-secao"><span>' + k + '</span><span>' + (feitos ? feitos + ' de ' : '') + itens.length + '</span></div>' + itens.map(([l, i]) => htmlLinha(l, i)).join('');
+    }).join('');
+  }
   function htmlLista() {
     const gasto = (E.lanc || []).filter((r) => r.t === 'saida' && r.c === 'Mercado' && String(r.dt || '').slice(0, 7) === mesAtual()).reduce((s, r) => s + (+r.v || 0), 0);
     const meta = metaMercado();
@@ -501,11 +524,11 @@
     const soma = (arr) => arr.filter(([l]) => l.marcado && +l.preco > 0).reduce((s, [l]) => s + +l.preco, 0);
     if (online.length) {
       h += '<div class="card"><h3>Pedir online</h3><p class="sub">Peça antes, para chegar a tempo. O botão abre a busca no Mercado Livre; a compra é feita por você lá.</p>' +
-        online.map(([l, i]) => htmlLinha(l, i)).join('') +
+        linhasPorSecao(online) +
         '<div class="fe-acts"><span class="sub" style="margin:0">Marcado: ' + brl(soma(online)) + '</span><button class="btn pri" data-fechar="online">Fechar pedido online</button></div></div>';
     }
     h += '<div class="card"><h3>' + (E.lista.tipo === 'mes' ? 'Feira do mês' : 'Fresco da semana ' + (E.lista.semana + 1)) + '</h3>' +
-      (feira.length ? feira.map(([l, i]) => htmlLinha(l, i)).join('') : '<p class="sub">Nada para comprar aqui.</p>') +
+      (feira.length ? linhasPorSecao(feira) : '<p class="sub">Nada para comprar aqui.</p>') +
       '<div class="fe-bar" style="margin-top:12px"><input class="fe-in" id="feExtra" placeholder="Adicionar item solto" style="flex:1"><button class="btn" id="feExtraOk">Adicionar</button></div>' +
       '<div class="fe-acts"><span class="sub" style="margin:0">Marcado: ' + brl(soma(feira)) + '</span><button class="btn pri" data-fechar="feira">Fechar feira</button></div></div>';
     if (fechando) h += htmlFechar(fechando === 'online' ? online : feira);
