@@ -80,6 +80,7 @@
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
       '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '#feCupomCard .fe-novo{grid-template-columns:1fr 1fr}#feCupomCard label.sub{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}#feCupomCard .fe-in{width:100%;max-width:none;box-sizing:border-box;min-width:0}#feCupomCard .fe-ed .fe-novo>input,#feCupomCard .fe-ed .fe-novo>select{grid-column:1/-1}',
+      '.fe-dia{background:var(--bg,#f6f6f3);border-radius:12px;padding:4px 12px 8px;margin:6px 0 10px}' +
       '.fe-tit{font-weight:700;margin:12px 0 2px}' +
       '.fe-secao{display:flex;justify-content:space-between;border-bottom:2px solid var(--line);padding-bottom:4px;margin-top:18px}.fe-secao+.fe-row{border-top:0}' +
       '.fe-big{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px}.fe-meta{display:grid;gap:4px;margin:0 0 6px}.fe-trilho{display:block;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:6px}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px}' +
@@ -348,6 +349,20 @@
       '<button class="btn pri" id="fePlanIA"' + (pensando ? ' disabled' : '') + '>' + (pensando ? 'Montando…' : 'Planejar com a IA') + '</button></div></div>';
   }
 
+  // ingredientes para n marmitas, quanto vai em cada uma e o modo de fazer
+  function htmlReceitaCorpo(r, n) {
+    const m = L.porMarmita(r);
+    const total = m.partes.reduce((s, p) => s + (p.g || 0), 0);
+    return (r.ing && r.ing.length
+          ? '<p class="fe-tit">Para cozinhar (cru, ' + (n === 1 ? '1 marmita' : 'tudo de uma vez para as ' + n) + ')</p><ul>' + r.ing.map((g) => '<li>' + esc(g.n) + ': ' + fmtQ(g.q * n, g.base) + '</li>').join('') + '</ul>' +
+            (m.partes.length ? '<p class="fe-tit">' + (n === 1 ? 'Na marmita' : 'Em cada marmita') + ' (já pronto)' + (total ? ' · uns ' + total + ' g' : '') + '</p><ul>' +
+              m.partes.map((p) => '<li><b>' + esc(p.n) + ':</b> ' + (p.un != null ? p.un + (p.un === 1 ? ' unidade' : ' unidades') : p.g + ' g') + (p.medida ? ' <span class="sub">(' + p.medida + ')</span>' : '') + '</li>').join('') + '</ul>' +
+              (m.molho.length ? '<p class="sub">O resto (' + esc(m.molho.join(', ').toLowerCase()) + ') vira molho e tempero' + (n > 1 ? ': divida igual entre os ' + n + ' potes' : '') + '.</p>' : '') +
+              (n > 1 ? '<p class="sub">Sem balança: divida cada panela em ' + n + ' partes iguais. Os pesos são aproximados.</p>' : '<p class="sub">Os pesos são aproximados.</p>') : '')
+          : '<p class="sub">Sem ingredientes ainda (receita antiga). Peça para a IA planejar de novo para completar.</p>') +
+        (r.preparo && r.preparo.length ? '<p class="fe-tit">Como fazer</p><ol>' + r.preparo.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '');
+  }
+
   function htmlCardapio() {
     const P = E.plano;
     if (!P || !P.semanas || !P.semanas.length || planejando) return htmlPlanejar();
@@ -358,7 +373,19 @@
       '<div class="fe-chips">' + P.semanas.map((s, i) => '<button class="chip' + (i === w ? ' on' : '') + '" data-sem="' + i + '">Semana ' + (i + 1) + (s.cozinhado ? ' ✓' : '') + '</button>').join('') + '</div>';
     S.dias.forEach((d, i) => {
       const lugar = L.geladeiraOuCongelador(i);
-      h += '<div class="fe-row"><span class="nm">Dia ' + (i + 1) + ' <span class="fe-tag ' + lugar + '">' + lugar + '</span></span></div>';
+      const feito = S.cozinhado || (S.feitos || []).includes(i);
+      const aberto = diaAberto === w + ',' + i;
+      h += '<div class="fe-row"><span class="nm">Dia ' + (i + 1) + ' <span class="fe-tag ' + lugar + '">' + lugar + '</span>' + (feito ? ' <span class="fe-tag muito">feito ✓</span>' : '') + '</span>' +
+        '<button class="btn" data-dia="' + w + ',' + i + '" aria-expanded="' + aberto + '">' + (aberto ? 'Fechar' : 'Cozinhar só este dia') + '</button></div>';
+      if (aberto) {
+        h += '<div class="fe-dia"><p class="sub">Para cozinhar só o dia ' + (i + 1) + ': 1 marmita de almoço e 1 de janta.</p>';
+        for (const [ref, rot] of [['almoco', 'Almoço'], ['janta', 'Janta']]) {
+          const r = receitaDe(d[ref]);
+          if (r) h += '<p class="fe-tit" style="font-size:1.05em">' + rot + ': ' + esc(r.nome) + '</p>' + htmlReceitaCorpo(r, 1);
+        }
+        h += '<div class="fe-acts">' + (feito ? '<span class="fe-tag muito">Dia ' + (i + 1) + ' feito: já saiu do Em casa</span>'
+          : '<button class="btn pri" data-fizdia="' + w + ',' + i + '">Fiz este dia</button>') + '</div></div>';
+      }
       for (const [ref, rot] of [['almoco', 'Almoço'], ['janta', 'Janta']]) {
         const r = receitaDe(d[ref]);
         const chave = w + ',' + i + ',' + ref;
@@ -374,17 +401,8 @@
     for (const [id, n] of Object.entries(vezes)) {
       const r = receitaDe(id);
       if (!r) continue;
-      const m = L.porMarmita(r);
-      const total = m.partes.reduce((s, p) => s + (p.g || 0), 0);
       h += '<details class="fe-row" style="display:block"><summary class="nm">' + esc(r.nome) + ' · ' + n + (n === 1 ? ' marmita' : ' marmitas') + (r.congela ? '' : ' <span class="fe-tag">não congela</span>') + '</summary>' +
-        (r.ing && r.ing.length
-          ? '<p class="fe-tit">Para cozinhar (cru, tudo de uma vez para as ' + n + ')</p><ul>' + r.ing.map((g) => '<li>' + esc(g.n) + ': ' + fmtQ(g.q * n, g.base) + '</li>').join('') + '</ul>' +
-            (m.partes.length ? '<p class="fe-tit">Em cada marmita (já pronto)' + (total ? ' · uns ' + total + ' g' : '') + '</p><ul>' +
-              m.partes.map((p) => '<li><b>' + esc(p.n) + ':</b> ' + (p.un != null ? p.un + (p.un === 1 ? ' unidade' : ' unidades') : p.g + ' g') + (p.medida ? ' <span class="sub">(' + p.medida + ')</span>' : '') + '</li>').join('') + '</ul>' +
-              (m.molho.length ? '<p class="sub">O resto (' + esc(m.molho.join(', ').toLowerCase()) + ') vira molho e tempero: divida igual entre os ' + n + ' potes.</p>' : '') +
-              '<p class="sub">Sem balança: divida cada panela em ' + n + ' partes iguais. Os pesos são aproximados.</p>' : '')
-          : '<p class="sub">Sem ingredientes ainda (receita antiga). Peça para a IA planejar de novo para completar.</p>') +
-        (r.preparo && r.preparo.length ? '<p class="fe-tit">Como fazer</p><ol>' + r.preparo.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '') + '</details>';
+        htmlReceitaCorpo(r, n) + '</details>';
     }
     h += '</div>';
     if (S.roteiro && S.roteiro.length) h += '<div class="card"><h3>Roteiro do dia de cozinhar</h3><ol>' + S.roteiro.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' +
@@ -441,9 +459,26 @@
     finally { trocando = ''; desenhar(); }
   }
 
+  let diaAberto = null;
+  async function fizDia(w, i) {
+    if (!confirm('Tirar do "Em casa" o que o dia ' + (i + 1) + ' usa (almoço e janta)?')) return;
+    const casa = L.cozinhei(E.casa, E.plano, todasReceitas(), w, cat(), [i]);
+    casa.dt = hoje();
+    const plano = clone(E.plano);
+    const S = plano.semanas[w];
+    S.feitos = [...new Set([...(S.feitos || []), i])].sort((a, b) => a - b);
+    if (S.feitos.length >= S.dias.length) S.cozinhado = true;
+    await salvarDoc('casa', casa);
+    await salvarDoc('plano', plano);
+    E.casa = casa; E.plano = plano; desenhar();
+    toast('Dia ' + (i + 1) + ' feito. Os ingredientes saíram do Em casa.');
+  }
+
   async function cozinheiSemana(w) {
-    if (!confirm('Tirar do "Em casa" os ingredientes da semana ' + (w + 1) + '?')) return;
-    const casa = L.cozinhei(E.casa, E.plano, todasReceitas(), w, cat());
+    const feitos = E.plano.semanas[w].feitos || [];
+    const faltam = E.plano.semanas[w].dias.map((_, i) => i).filter((i) => !feitos.includes(i));
+    if (!confirm('Tirar do "Em casa" os ingredientes da semana ' + (w + 1) + (feitos.length ? ' (só dos dias que ainda não foram marcados)' : '') + '?')) return;
+    const casa = L.cozinhei(E.casa, E.plano, todasReceitas(), w, cat(), faltam);
     casa.dt = hoje();
     const plano = clone(E.plano);
     plano.semanas[w].cozinhado = true;
@@ -619,6 +654,8 @@
     if (b.dataset.sem != null && b.id !== 'feCozinhei') { semanaVer = +b.dataset.sem; desenhar(); return; }
     if (b.dataset.troca) return trocar(b.dataset.troca);
     if (b.id === 'feCozinhei') return cozinheiSemana(+b.dataset.sem);
+    if (b.dataset.dia) { diaAberto = diaAberto === b.dataset.dia ? null : b.dataset.dia; desenhar(); return; }
+    if (b.dataset.fizdia) { const [w, i] = b.dataset.fizdia.split(','); return fizDia(+w, +i); }
     if (b.dataset.gerar) {
       const [tipo, w] = b.dataset.gerar.split(',');
       if (E.lista && linhasDe().some((l) => l.marcado) && !confirm('Trocar de lista? O que está marcado nesta lista será perdido.')) return;

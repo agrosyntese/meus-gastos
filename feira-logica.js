@@ -142,12 +142,13 @@
   // Soma os ingredientes (por porção) de cada refeição do plano; semana = 0..3 ou todas.
   function precisa(plano, receitas, op) {
     const s0 = op && op.semana != null ? op.semana : null;
+    const d0 = op && op.dia != null ? op.dia : null;
     const porId = {};
     (receitas || []).forEach((r) => { porId[r.id] = r; });
     const out = {};
     ((plano && plano.semanas) || []).forEach((sem, w) => {
       if (s0 != null && w !== s0) return;
-      (sem.dias || []).forEach((d) => [d.almoco, d.janta].forEach((rid) => {
+      (sem.dias || []).forEach((d, i) => (d0 != null && i !== d0 ? [] : [d.almoco, d.janta]).forEach((rid) => {
         const r = porId[rid];
         if (!r) return;
         for (const g of r.ing || []) {
@@ -230,12 +231,19 @@
   }
 
   // Tira da casa o que as receitas da semana usaram (sem ficar negativo; nível não muda).
-  function cozinhei(casa, plano, receitas, semana, catalogo) {
+  // dias: só esses dias da semana (cozinhar dia a dia); sem dias, a semana inteira.
+  function cozinhei(casa, plano, receitas, semana, catalogo, dias) {
     const nova = clonar(casa) || { itens: {} };
     nova.itens = nova.itens || {};
     const cat = {};
     (catalogo || []).forEach((i) => { cat[i.id] = i; });
-    for (const p of Object.values(precisa(plano, receitas, { semana }))) {
+    const usado = {};
+    for (const dia of dias || [null]) {
+      for (const [k, p] of Object.entries(precisa(plano, receitas, { semana, dia }))) {
+        if (usado[k]) usado[k].q += p.q; else usado[k] = Object.assign({}, p);
+      }
+    }
+    for (const p of Object.values(usado)) {
       const atual = p.id && nova.itens[p.id];
       if (!atual || typeof atual.q !== 'number') continue;
       if (cat[p.id] && cat[p.id].base !== p.base) continue;
