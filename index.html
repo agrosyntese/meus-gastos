@@ -400,7 +400,6 @@ const DEF_FIXAS=[
   {d:'Fatura cartão BB',c:'Cartão de crédito',v:311.14,dia:10,f:'Débito automático'},
   {d:'Fatura cartão Nubank',c:'Cartão de crédito',v:200.90,dia:18,f:'Pix'},
   {d:'Contadora',c:'Impostos e contadora',v:405,dia:10,f:'Pix',ini:'2027-03'},
-  {d:'Mercado (meta do mês)',c:'Mercado',v:800,dia:28,f:'Débito'},
   {d:'Ração do cachorro',c:'Pet (cachorro)',v:269.80,dia:3,f:'Pix',cada:2,ini:'2026-12'}];
 let FIXAS=DEF_FIXAS.map(x=>({...x}));
 const porMes=x=>(x.v||0)/Math.max(1,x.cada||1);
@@ -434,7 +433,23 @@ function sums(list){
   }
   return {e,s,b:e-s,pend,np};
 }
+// A feira (aba Feira) lança o gasto de Mercado de verdade: a conta fixa "Mercado (meta do mês)" sai, a meta fica.
+let cfgCarregou=false,mercadoFixaPerguntou=false;
+function tirarMercadoFixa(){
+  if(mercadoFixaPerguntou||!cfgCarregou||!ready||!cfgDoc||!col)return;
+  const NOME='Mercado (meta do mês)',ym=todayISO().slice(0,7);
+  const abertos=rows.filter(r=>r.d===NOME&&r.o==='fixa'&&!r.p&&r.dt.slice(0,7)===ym);
+  if(!FIXAS.some(f=>f.d===NOME)&&!abertos.length)return;
+  mercadoFixaPerguntou=true;
+  if(!confirm('A feira agora lança o gasto de Mercado de verdade. Tirar a conta fixa "Mercado (meta do mês)" e o lançamento dela em aberto deste mês? A meta de R$ 800 continua.'))return;
+  (async()=>{try{
+    if(FIXAS.some(f=>f.d===NOME))await cfgDoc.set({meta:META,fixas:FIXAS.filter(f=>f.d!==NOME),din:DIN,ts:Date.now()});
+    for(const r of abertos)await col.doc(r.id).delete();
+    toast('Conta fixa de Mercado tirada. A meta continua.');
+  }catch(e){toast('Não consegui tirar a conta fixa de Mercado.')}})();
+}
 function render(){
+  setTimeout(tirarMercadoFixa,0);
   $('mesT').textContent=MESES[M]+' '+Y;
   const list=monthRows(curYM());
   const t=sums(list);
@@ -821,6 +836,7 @@ $('cfgSave').onclick=async()=>{
   catch(err){toast('Não consegui salvar: '+(err&&err.message||'erro'))}
 };
 function applyCfg(v){
+  cfgCarregou=true;
   META=v&&v.meta&&typeof v.meta==='object'?Object.fromEntries(Object.entries(v.meta).filter(([k,x])=>CATS.saida.includes(k)&&typeof x==='number')):{...DEF_META};
   if(!dinDirty){const d=v&&v.din&&typeof v.din==='object'?v.din:null;
     DIN=d?{cdi:d.cdi==null?13.65:+d.cdi||0,ir:d.ir==null?17.5:+d.ir||0,contas:Array.isArray(d.contas)?d.contas.map(c=>({n:String(c.n??''),v:+c.v||0,cdi:c.cdi==null?cdiPad(c.n):+c.cdi||0})):[],data:/^\d{4}-\d\d-\d\d$/.test(d.data||'')?d.data:'',base:['media','metas','fixas','manual'].includes(d.base)?d.base:'media',manual:+d.manual||0,renda:+d.renda||0,rendaDe:/^\d{4}-\d\d$/.test(d.rendaDe||'')?d.rendaDe:'',rendaAte:/^\d{4}-\d\d$/.test(d.rendaAte||'')?d.rendaAte:'',extras:Array.isArray(d.extras)?d.extras.map(x=>({n:String(x.n??''),v:+x.v||0,de:x.de||'',ate:x.ate||''})):[]}:JSON.parse(JSON.stringify(DEF_DIN));}

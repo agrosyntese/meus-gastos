@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const CHAVE = 'falso-docs';
+  if (localStorage.getItem('confirmar-teste')) window.confirm = () => localStorage.getItem('confirmar-teste') === 'sim';
   if (/[?&]zerar\b/.test(location.search)) localStorage.removeItem(CHAVE);
   const hoje = new Date();
   const mes = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');

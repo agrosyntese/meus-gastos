@@ -522,7 +522,50 @@
       await salvarDoc('lista', lista);
     }
   }
-  function htmlPrecos() { return '<div class="card"><h3>Preços</h3><p class="sub">Em construção.</p></div>'; }
+  // ---------- Preços e consumo ----------
+  function ultimosPrecos(id) {
+    const out = {};
+    for (const c of ((E.historico && E.historico.compras) || []).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1))) {
+      const itens = c.itens || [];
+      for (const it of itens) {
+        if (it.id !== id || !(it.preco > 0)) continue;
+        const lugar = it.onde === 'online' ? 'online' : 'mercado';
+        out[lugar] = { dt: c.dt, preco: it.preco, frete: lugar === 'online' && c.frete ? c.frete / itens.length : 0 };
+      }
+    }
+    return out;
+  }
+  function htmlPrecos() {
+    const cons = L.consumo(E.historico, cat());
+    const grupos = {};
+    cat().forEach((it) => { (grupos[it.cat || 'outros'] = grupos[it.cat || 'outros'] || []).push(it); });
+    let h = '<div class="card"><h3>Preços e consumo</h3><p class="sub">Últimos preços pagos em cada lugar e quanto você usa. Mude "onde compro" quando valer a pena; a próxima lista já segue o lugar mais barato que você pagou.</p>';
+    if (!cat().length) return h + '<p class="sub">O catálogo ainda está vazio.</p></div>';
+    Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt')).forEach((g) => {
+      h += '<div class="fe-grupo">' + esc(g) + '</div>';
+      grupos[g].sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((it) => {
+        const p = ultimosPrecos(it.id), c = cons[it.id] || {};
+        const partes = [];
+        if (p.mercado) partes.push('mercado ' + brl(p.mercado.preco) + ' (' + dataBR(p.mercado.dt) + ')');
+        if (p.online) partes.push('online ' + brl(p.online.preco) + (p.online.frete ? ' + ' + brl(p.online.frete) + ' de frete' : '') + ' (' + dataBR(p.online.dt) + ')');
+        if (c.porMes) partes.push('usa ~' + fmtQ(c.porMes, it.base) + ' por mês');
+        if (c.duraMeses) partes.push('dura ~' + String(c.duraMeses).replace('.', ',') + (c.duraMeses === 1 ? ' mês' : ' meses'));
+        const barato = L.lugarMaisBarato(E.historico, it.id);
+        h += '<div class="fe-row"><span class="nm">' + esc(it.n) + (barato ? ' <span class="fe-tag muito">mais barato ' + (barato === 'online' ? 'online' : 'no mercado') + '</span>' : '') +
+          '<small>' + esc(partes.join(' · ') || 'sem preço ainda') + '</small></span>' +
+          '<select class="fe-in" data-onde="' + esc(it.id) + '" aria-label="Onde compro ' + esc(it.n) + '"><option value="mercado"' + (it.onde !== 'online' ? ' selected' : '') + '>Mercado</option><option value="online"' + (it.onde === 'online' ? ' selected' : '') + '>Online</option></select></div>';
+      });
+    });
+    return h + '</div>';
+  }
+  async function mudarOnde(t) {
+    const catalogo = clone(cat());
+    const it = catalogo.find((i) => i.id === t.dataset.onde);
+    if (!it) return;
+    it.onde = t.value;
+    await salvarDoc('catalogo', { itens: catalogo });
+    toast(it.n + ': ' + (t.value === 'online' ? 'compro online.' : 'compro no mercado.'));
+  }
 
   // ---------- Ajustes: chave da IA ----------
   function cartaoAjustes() {
@@ -587,6 +630,7 @@
         return;
       }
       if ((t.dataset.li != null || t.dataset.lp != null) && E.lista) mudarLinha(t);
+      if (t.dataset.onde) mudarOnde(t);
     });
     sec.addEventListener('input', (e) => { if (e.target.id === 'feTxt') { rasc = rasc || null; } });
   }
