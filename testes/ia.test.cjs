@@ -142,3 +142,12 @@ test('lerSobra só aceita nível muito, pouco ou acabou', async () => {
   const r = await cliente(f).lerSobra('café baixo, pouco sal, cúrcuma', CAT);
   assert.deepEqual(r, [{ id: 'cafe', n: 'Café' }, { id: 'sal', n: 'Sal', nivel: 'pouco' }, { n: 'Cúrcuma', q: 50 }]);
 });
+
+test('lerSobra manda o tamanho da embalagem e pede o total que tem em casa', async () => {
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ itens: [{ id: 'arroz', n: 'Arroz', q: 4000, base: 'g' }] }) }]);
+  await cliente(f).lerSobra('o arroz tinha acabado mas comprei dois pacotes', CAT);
+  const msg = f.pedidos[0].corpo.messages.map((m) => m.content).join('\n');
+  assert.match(msg, /"id":"arroz"[^}]*"emb":2000/);
+  assert.match(msg, /quanto tem em casa agora/i);
+  assert.match(msg, /comprei dois pacotes/);
+});

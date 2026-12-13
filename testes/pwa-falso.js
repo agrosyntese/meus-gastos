@@ -52,7 +52,7 @@
     const pedido = corpo.messages.map((m) => m.content).join('\n');
     let resp;
     if (/Troque o prato/.test(pedido)) resp = { receita: { nome: 'Peixe assado com batata', congela: true, ing: [{ n: 'Peixe', q: 150, base: 'g' }, { id: 'sal', n: 'Sal', q: 1, base: 'g' }], preparo: ['Tempere o peixe.', 'Asse por 25 minutos.'] } };
-    else if (/o que tem em casa/.test(pedido)) resp = { itens: [{ n: 'Cúrcuma', nivel: 'muito' }] };
+    else if (/quanto tem em casa agora/.test(pedido)) resp = { itens: [{ id: 'arroz', n: 'Arroz', q: 4000, base: 'g' }, { id: 'cafe', n: 'Café', nivel: 'pouco' }, { n: 'Cúrcuma', nivel: 'muito' }] };
     else resp = { receitas: window.SEMENTE.receitas, plano: { semanas: window.SEMENTE.plano.semanas } };
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '```json\n' + JSON.stringify(resp) + '\n```' } }] }), text: async () => '' };
   };

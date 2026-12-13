@@ -151,9 +151,12 @@
     async function lerSobra(texto, catalogo) {
       const r = await chamar([
         { role: 'system', content: SISTEMA },
-        { role: 'user', content: 'A pessoa falou o que tem em casa. Entenda o trecho abaixo e devolva {"itens":[{"id":"id do catálogo se houver","n":"nome","q":número na base do item,"base":"g|ml|un","nivel":"muito|pouco|acabou"}]}. ' +
-          'Use "nivel" para temperos e coisas sem quantidade dita; use "q" quando houver quantidade. Não invente itens.\n\nCatálogo:\n' +
-          JSON.stringify((catalogo || []).map((i) => ({ id: i.id, n: i.n, base: i.base, modo: i.modo }))) + '\n\nTrecho:\n"""' + String(texto) + '"""' },
+        { role: 'user', content: 'A pessoa falou, do jeito que veio (pode estar sem pontuação), o que tem na despensa e na geladeira. ' +
+          'Entenda o contexto ("acabou", "tá no fim", "comprei mais dois", "tinha acabado mas comprei") e diga quanto tem em casa agora de cada item. ' +
+          'Devolva {"itens":[{"id":"id do catálogo se houver","n":"nome","q":número na base do item,"base":"g|ml|un","nivel":"muito|pouco|acabou"}]}. ' +
+          'Para itens com modo "nivel" use só "nivel". Para os outros use "q" já convertido para a base do item: "emb" é o tamanho do pacote (ex.: 2 pacotes de arroz com emb 2000 = 4000 g); sem quantidade dita, deixe "q" de fora. ' +
+          'Item que não está no catálogo vai sem "id", com o nome limpo. Não invente itens que a pessoa não falou.\n\nCatálogo:\n' +
+          JSON.stringify((catalogo || []).map((i) => (Object.assign({ id: i.id, n: i.n, base: i.base, modo: i.modo }, i.emb ? { emb: i.emb } : {})))) + '\n\nO que a pessoa falou:\n"""' + String(texto) + '"""' },
       ]);
       // só o que dá para usar: nível fora de muito/pouco/acabou é descartado (a linha pede para conferir)
       return (Array.isArray(r.obj.itens) ? r.obj.itens : []).filter((x) => x && typeof x === 'object' && (x.id || x.n)).map((x) => {

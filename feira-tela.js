@@ -108,16 +108,18 @@
     const ult = (E.casa && E.casa.dt) ? 'última contagem ' + dataBR(E.casa.dt) : 'nenhuma contagem ainda';
     let h = '<div class="card"><div class="ch"><h3>O que tem em casa</h3><span class="sub" style="margin:0">' + ult + '</span></div>' +
       '<p class="sub">Fale ou escreva do jeito que vier: "dois pacotes de arroz, meio quilo de feijão, café tá pouco, acabou o óleo".</p>' +
-      '<div class="fe-bar"><textarea id="feTxt" aria-label="O que tem em casa">' + esc(rasc ? rasc.texto : '') + '</textarea>' +
+      '<div class="fe-bar"><textarea id="feTxt" aria-label="O que tem em casa"></textarea>' +
       '<button class="mic" id="feMic" aria-label="Falar o que tem em casa"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>' +
       '<div class="fe-acts"><button class="btn pri" id="feLer">Entender</button></div>';
     if (rasc) h += htmlRascunho();
-    h += '</div>' + htmlEmCasa();
+    h += '</div>' + (rasc && rasc.editando ? '' : htmlEmCasa());
     return h;
   }
 
   function htmlRascunho() {
-    let h = '<h3 style="margin-top:16px">Confira antes de salvar</h3>';
+    let h = '<h3 style="margin-top:16px">' + (rasc.editando ? 'Editar o que tem em casa' : 'Confira antes de salvar') + '</h3>';
+    if (rasc.editando) h += '<p class="sub">Mude a quantidade ou o nível, ou toque × para tirar o item da lista.</p>';
+    else if (rasc.texto) h += '<p class="sub">Você disse: "' + esc(rasc.texto) + '"</p>';
     rasc.linhas.forEach((l, i) => {
       const item = itemDe(l.id) || l;
       const ctl = item.modo === 'nivel' ? campoNivel(i, l) : campoQ(i, l, item);
@@ -136,10 +138,10 @@
         '<select class="fe-in" data-n="' + i + '" data-k="ciclo" aria-label="Quando compro"><option value="mes"' + (nv.ciclo !== 'semana' ? ' selected' : '') + '>Compra do mês</option><option value="semana"' + (nv.ciclo === 'semana' ? ' selected' : '') + '>Fresco da semana</option></select>' +
         '</div><button class="fe-x" data-deln="' + i + '" aria-label="Não adicionar">×</button></div>';
     });
-    if (!rasc.linhas.length && !rasc.novos.length && !rasc.lendo) h += '<p class="sub">Não entendi nenhum item. Tente falar de novo.</p>';
+    if (!rasc.linhas.length && !rasc.novos.length && !rasc.lendo) h += '<p class="sub">' + (rasc.editando ? 'Nada na lista. Salve para deixar a casa vazia.' : 'Não entendi nenhum item. Tente falar de novo.') + '</p>';
     if (rasc.aviso) h += '<div class="fe-warn">' + esc(rasc.aviso) + '</div>';
-    if (rasc.lendo) h += '<p class="sub">A IA está lendo: "' + esc(rasc.lendo) + '"…</p>';
-    h += '<div class="fe-acts"><button class="btn" id="feDescartar">Descartar</button><button class="btn pri" id="feSalvarCasa"' + ((rasc.linhas.length || rasc.novos.length) && !rasc.lendo ? '' : ' disabled') + '>Salvar contagem</button></div>';
+    if (rasc.lendo) h += '<p class="sub">A IA está entendendo o que você falou…</p>';
+    h += '<div class="fe-acts"><button class="btn" id="feDescartar">Descartar</button><button class="btn pri" id="feSalvarCasa"' + ((rasc.linhas.length || rasc.novos.length || rasc.editando) && !rasc.lendo ? '' : ' disabled') + '>' + (rasc.editando ? 'Salvar alterações' : 'Salvar contagem') + '</button></div>';
     return h;
   }
 
@@ -149,7 +151,7 @@
     if (!ids.length) return '<div class="card"><h3>Em casa agora</h3><p class="sub" style="margin-top:8px">Ainda vazio. Fale o que tem na despensa e na geladeira.</p></div>';
     const grupos = {};
     ids.forEach((id) => { const it = itemDe(id); (grupos[it.cat || 'outros'] = grupos[it.cat || 'outros'] || []).push(it); });
-    let h = '<div class="card"><h3>Em casa agora</h3>';
+    let h = '<div class="card"><div class="ch"><h3>Em casa agora</h3><button class="btn" id="feCasaEditar">Editar</button></div>';
     Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt')).forEach((g) => {
       h += '<div class="fe-grupo">' + esc(g) + '</div>';
       grupos[g].sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((it) => {
@@ -173,33 +175,61 @@
     const texto = $('feTxt').value.trim();
     if (!texto) { toast('Fale ou escreva o que tem em casa.'); return; }
     if (rasc && rasc.lendo) { toast('Espere a IA terminar de ler.'); return; }
+    baseFala = ''; // o texto sai da caixa: fica só no "você disse" da conferência
     const r = L.lerFala(texto, cat());
     const meu = rasc = { texto, linhas: [], novos: [], aviso: '' };
-    for (const it of r.itens) { const item = itemDe(it.id); rasc.linhas.push({ id: it.id, n: item.n, q: it.q, nivel: it.nivel || (item.modo === 'nivel' ? 'muito' : undefined) }); }
-    for (const t of r.semUnidade) { const item = L.acharItem(t, cat()); rasc.linhas.push({ id: item.id, n: item.n, q: null, texto: t, nivel: item.modo === 'nivel' ? 'muito' : undefined }); }
     const novo = (n, t, extra) => Object.assign({ n: nomeLimpo(n), texto: t, modo: 'qtd', un: 'kg', onde: 'mercado', ciclo: 'mes', nivel: 'muito' }, extra || {});
-    if (r.desconhecidos.length) {
-      const cliente = ia();
-      if (cliente) {
-        const enviado = r.desconhecidos.join(', ');
-        meu.lendo = enviado; desenhar();
-        try {
-          const lidos = await cliente.lerSobra(enviado, cat());
-          if (rasc !== meu) return; // a pessoa salvou ou descartou enquanto a IA lia
-          if (!lidos.length) r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
-          else rasc.aviso = 'A IA leu: "' + enviado + '". Se faltou algo, apague e fale de novo.';
-          for (const x of lidos) {
-            const item = (x.id && itemDe(x.id)) || L.acharItem(x.n || '', cat());
-            if (item) rasc.linhas.push({ id: item.id, n: item.n, q: typeof x.q === 'number' && x.base === item.base ? x.q : null, nivel: x.nivel, texto: x.n });
-            else rasc.novos.push(novo(x.n || 'Item', x.n || '', x.nivel ? { modo: 'nivel', nivel: x.nivel } : { qd: x.q != null ? (x.base === 'g' && x.q >= 1000 ? x.q / 1000 : x.q) : null, un: x.base === 'g' ? (x.q >= 1000 ? 'kg' : 'g') : x.base === 'ml' ? 'ml' : 'un' }));
-          }
-        } catch (e) {
-          if (rasc !== meu) return;
-          rasc.aviso = e.message + ' Os trechos que não entendi ficaram abaixo para você completar.';
-          r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
-        } finally { meu.lendo = ''; }
-      } else r.desconhecidos.forEach((t) => rasc.novos.push(novo(t, t)));
-    }
+    // leitura sem IA (também é a reserva se a IA falhar)
+    const local = (alvo, soIds) => {
+      for (const it of r.itens) {
+        if (soIds && !soIds.has(it.id)) continue;
+        const item = itemDe(it.id); alvo.linhas.push({ id: it.id, n: item.n, q: it.q, nivel: it.nivel || (item.modo === 'nivel' ? 'muito' : undefined) });
+      }
+      for (const t of r.semUnidade) {
+        const item = L.acharItem(t, cat());
+        if (soIds && !soIds.has(item.id)) continue;
+        alvo.linhas.push({ id: item.id, n: item.n, q: null, texto: t, nivel: item.modo === 'nivel' ? 'muito' : undefined });
+      }
+      if (!soIds) r.desconhecidos.forEach((t) => alvo.novos.push(novo(t, t)));
+    };
+    const cliente = ia();
+    if (!cliente) { local(meu); desenhar(); return; }
+    // com a chave, a IA lê a fala inteira e entende o contexto ("tinha acabado mas comprei dois")
+    meu.lendo = texto; desenhar();
+    try {
+      const lidos = await cliente.lerSobra(texto, cat());
+      if (rasc !== meu) return; // a pessoa descartou enquanto a IA lia
+      if (!lidos.length) { local(meu); meu.aviso = 'A IA não achou itens na fala; usei a leitura simples.'; return; }
+      const vistos = new Set();
+      for (const x of lidos) {
+        const item = (x.id && itemDe(x.id)) || L.acharItem(x.n || '', cat());
+        if (item) {
+          if (vistos.has(item.id)) continue;
+          vistos.add(item.id);
+          const q = typeof x.q === 'number' && (!x.base || x.base === item.base) ? x.q : null;
+          const falta = item.modo === 'nivel' ? !x.nivel : q == null; // só mostra "você disse" quando falta algo
+          meu.linhas.push({ id: item.id, n: item.n, q, nivel: x.nivel, texto: falta ? x.n || item.n : undefined });
+        } else meu.novos.push(novo(x.n || 'Item', x.n || '', x.nivel ? { modo: 'nivel', nivel: x.nivel } : { qd: x.q != null ? (x.base === 'g' && x.q >= 1000 ? x.q / 1000 : x.q) : null, un: x.base === 'g' ? (x.q >= 1000 ? 'kg' : 'g') : x.base === 'ml' ? 'ml' : 'un' }));
+      }
+      // nada some: item do catálogo que a leitura simples achou e a IA deixou de fora entra também
+      const faltou = new Set([...r.itens.map((x) => x.id), ...r.semUnidade.map((t) => L.acharItem(t, cat()).id)].filter((id) => !vistos.has(id)));
+      if (faltou.size) local(meu, faltou);
+    } catch (e) {
+      if (rasc !== meu) return;
+      local(meu);
+      meu.aviso = e.message + ' Usei a leitura simples; confira abaixo.';
+    } finally { meu.lendo = ''; desenhar(); }
+  }
+
+  // "Editar" na lista de casa: abre tudo o que tem em casa na mesma conferência, para mudar ou tirar
+  function editarCasa() {
+    const itens = (E.casa && E.casa.itens) || {};
+    rasc = { texto: '', linhas: [], novos: [], aviso: '', editando: true };
+    cat().slice().sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((item) => {
+      const v = itens[item.id];
+      if (!v) return;
+      rasc.linhas.push({ id: item.id, n: item.n, q: typeof v.q === 'number' ? v.q : null, nivel: v.nivel });
+    });
     desenhar();
   }
 
@@ -232,15 +262,17 @@
         contados[l.id] = item.modo === 'nivel' ? { nivel: l.nivel || 'muito' } : { q: l.q };
       }
       if (rasc.novos.length) await salvarDoc('catalogo', { itens: catalogo });
-      const casa = { dt: hoje(), itens: Object.assign({}, clone((E.casa && E.casa.itens) || {}), contados) };
+      // edição troca a lista inteira (o que foi tirado sai); contagem nova só soma/atualiza os itens falados
+      const casa = { dt: hoje(), itens: rasc.editando ? contados : Object.assign({}, clone((E.casa && E.casa.itens) || {}), contados) };
       await salvarDoc('casa', casa);
       const h = clone(E.historico) || { contagens: [], compras: [] };
       h.contagens = h.contagens || [];
       const mesmoDia = h.contagens.find((c) => c.dt === casa.dt);
       if (mesmoDia) Object.assign(mesmoDia.itens, contados); else h.contagens.push({ dt: casa.dt, itens: contados });
       await salvarDoc('historico', h);
+      const eraEdicao = !!rasc.editando;
       rasc = null;
-      toast('Contagem salva.');
+      toast(eraEdicao ? 'Alterações salvas.' : 'Contagem salva.');
     } catch (e) { toast('Não consegui salvar.'); }
     finally { ocupado = false; desenhar(); }
   }
@@ -630,6 +662,7 @@
       if (b.id === 'feMic') return microfone(b);
       if (b.id === 'feDescartar') { rasc = null; desenhar(); return; }
       if (b.id === 'feSalvarCasa') return salvarCasa();
+      if (b.id === 'feCasaEditar') return editarCasa();
       if (b.dataset.del != null) { rasc.linhas.splice(+b.dataset.del, 1); desenhar(); return; }
       if (b.dataset.deln != null) { rasc.novos.splice(+b.dataset.deln, 1); desenhar(); return; }
       return cliqueCompras(b);
