@@ -26,8 +26,8 @@ test('onde mais gastei no mês: categorias e itens do maior para o menor', () =>
   const g = L.gastosDoMes(HIST, CAT, '2026-12');
   assert.equal(g.total, 81);
   assert.deepEqual(g.cats[0], { cat: 'limpeza', v: 26 });
-  assert.deepEqual(g.itens.slice(0, 2), [{ id: 'deterg', n: 'Detergente', v: 26 }, { id: 'arroz', n: 'Arroz', v: 25 }]);
-  assert.deepEqual(g.itens[2], { id: null, n: 'Chocolate', v: 8 });
+  assert.deepEqual(g.itens.slice(0, 2), [{ id: 'deterg', n: 'Detergente', v: 26, cat: 'limpeza' }, { id: 'arroz', n: 'Arroz', v: 25, cat: 'mercearia' }]);
+  assert.deepEqual(g.itens[2], { id: null, n: 'Chocolate', v: 8, cat: 'outros' });
   assert.equal(L.gastosDoMes(HIST, CAT, '2027-01').total, 0);
 });
 

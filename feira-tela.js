@@ -80,8 +80,10 @@
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
       '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-mes{display:flex;flex-direction:column;gap:2px;max-width:120px}.fe-mes small{color:var(--mut);font-size:12px}.fe-ed .fe-mes{max-width:none;grid-column:1/-1;flex-direction:row;align-items:center;gap:8px}.fe-ed .fe-mes input{width:80px}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '#feCupomCard .fe-novo{grid-template-columns:1fr 1fr}#feCupomCard label.sub{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}#feCupomCard .fe-in{width:100%;max-width:none;box-sizing:border-box;min-width:0}#feCupomCard .fe-ed .fe-novo>input,#feCupomCard .fe-ed .fe-novo>select{grid-column:1/-1}',
-      '.fe-graf{width:100%;height:auto;display:block;margin:4px 0}.fe-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mut)}.fe-leg i,.fe-barra i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}' +
-      '.fe-barra{display:grid;grid-template-columns:minmax(0,9em) 1fr auto;gap:8px;align-items:center;font-size:14px;padding:6px 0}.fe-trilho{height:8px;background:var(--soft);border-radius:4px;overflow:hidden}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px;white-space:nowrap}',
+      '.fe-big{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px}.fe-meta{display:grid;gap:4px;margin:0 0 6px}.fe-trilho{display:block;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:6px}.fe-trilho b{display:block;height:100%;border-radius:0 4px 4px 0}.fe-val{color:var(--mut);font-size:13px}' +
+      '.fe-lin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;font:inherit;color:inherit;min-height:48px;align-items:center;cursor:pointer}.fe-lt{display:flex;flex-direction:column;min-width:0}.fe-lt small,.fe-lv small{color:var(--mut);font-size:13px}.fe-lv{display:flex;align-items:center;gap:8px;white-space:nowrap}.fe-seta{color:var(--mut);font-size:12px;width:12px}.fe-bol{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}' +
+      '.fe-det{background:var(--soft);border-radius:10px;padding:4px 12px 10px;margin:0 0 8px}.fe-sub{padding:10px 0;min-height:44px}.fe-det .fe-lin:first-child{border-top:0}.fe-hl{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}.fe-hl:first-child{border-top:0}.fe-hl small{color:var(--mut)}.fe-hist{display:flex;gap:12px;align-items:center;justify-content:space-between}.fe-hist>div{flex:1}' +
+      '.fe-cols{display:flex;gap:8px;align-items:flex-end;padding-top:6px}.fe-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;font:inherit;color:var(--mut);padding:4px 0;min-height:44px;cursor:pointer}.fe-col span{display:block;width:100%;max-width:44px;background:#9dc8f7;border-radius:4px 4px 0 0}.fe-col.on span{background:#257de0}.fe-col.on b{color:var(--ink)}.fe-col small{font-size:11px}.fe-col b{font-size:12px}',
       '.fe-grupo{font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}',
       '.fe-cfg label{display:block;font-size:14px;color:var(--mut);margin-top:10px}.fe-cfg .fe-in{width:100%;margin-top:4px}',
     ].join('\n');
@@ -738,16 +740,28 @@
     finally { ocupado = false; desenhar(); }
   }
 
-  // ---------- Gastos com mercado (gráfico) ----------
-  // grupos fixos (cor segue o grupo, nunca a posição); paleta validada com contraste baixo → legenda e valores sempre escritos
-  const GRUPOS = [['Comida', '#257de0'], ['Carnes', '#f47230'], ['Frutas e verduras', '#00b894'], ['Limpeza', '#f2a600'], ['Higiene', '#ee7fac'], ['Outros', '#9aa5a1']];
-  const COR = Object.fromEntries(GRUPOS);
+  // ---------- Gastos com mercado (painel) ----------
+  // grupos fixos: a cor segue o grupo, nunca a posição; nome e valor sempre escritos ao lado
+  const GRUPOS = [
+    ['Comida', '#257de0', 'arroz, feijão, massas, enlatados, temperos, pão, ovos e leite'],
+    ['Carnes', '#f47230', 'frango, carne, porco e bacon'],
+    ['Frutas e verduras', '#00b894', 'legumes, verduras e frutas'],
+    ['Limpeza', '#f2a600', 'produtos para casa e roupa'],
+    ['Higiene', '#ee7fac', 'banho, dentes e desodorante'],
+    ['Outros', '#7d8a85', 'itens que não estão no seu catálogo'],
+    ['Frete', '#5f6e68', 'entrega dos pedidos online'],
+    ['Sem detalhe', '#c3ccc8', 'parte do total que o cupom não mostrou item a item'],
+  ];
+  const COR = Object.fromEntries(GRUPOS.map(([k, c]) => [k, c]));
+  const DESC = Object.fromEntries(GRUPOS.map(([k, , d]) => [k, d]));
   function grupoDe(c) {
     const n = L.normalizar(c);
     if (n === 'carnes') return 'Carnes';
     if (n === 'hortifruti') return 'Frutas e verduras';
     if (n === 'limpeza') return 'Limpeza';
     if (n === 'higiene') return 'Higiene';
+    if (n === 'frete') return 'Frete';
+    if (n === 'sem detalhe') return 'Sem detalhe';
     if (['graos', 'mercearia', 'padaria', 'ovos e laticinios', 'temperos'].includes(n)) return 'Comida';
     return 'Outros';
   }
@@ -756,77 +770,106 @@
     for (const [c, v] of Object.entries(porCat || {})) { const k = grupoDe(c); g[k] = Math.round(((g[k] || 0) + v) * 100) / 100; }
     return g;
   }
-  let mesVer = null;
+  let mesVer = null, grupoAberto = null, compraAberta = null, itemAberto = null;
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const MESES_LONGOS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const mesCurto = (m) => MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
-  function grafico(meses, ver) {
-    const W = 320, H = 170, topo = 22, base = 140, larg = Math.min(40, (W - 20) / meses.length - 14);
-    const max = Math.max(...meses.map((m) => m.total), 1);
-    const passo = (W - 20) / meses.length;
-    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="fe-graf" role="img" aria-label="Gasto com mercado por mês">' +
-      '<line x1="8" x2="' + (W - 8) + '" y1="' + base + '" y2="' + base + '" stroke="#e4e9e6"/>';
-    meses.forEach((m, i) => {
-      const x = 10 + i * passo + (passo - larg) / 2;
-      const g = emGrupos(m.porCat);
-      let y = base;
-      const partes = GRUPOS.filter(([k]) => g[k] > 0);
-      partes.forEach(([k, cor], j) => {
-        const alt = (g[k] / max) * (base - topo);
-        const h2 = Math.max(alt - (j < partes.length - 1 ? 2 : 0), 1);
-        y -= alt;
-        s += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + larg.toFixed(1) + '" height="' + h2.toFixed(1) + '" rx="' + (j === partes.length - 1 ? 3 : 0) + '" fill="' + cor + '"><title>' + esc(mesCurto(m.mes) + ' · ' + k + ': ' + brl(g[k])) + '</title></rect>';
-      });
-      const meio = (x + larg / 2).toFixed(1);
-      s += '<text x="' + meio + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="10" fill="#5f6e68">' + esc(brl(m.total).replace(/\s/g, ' ').replace(',00', '')) + '</text>' +
-        '<text x="' + meio + '" y="' + (base + 16) + '" text-anchor="middle" font-size="11" font-weight="' + (m.mes === ver ? 700 : 400) + '" fill="' + (m.mes === ver ? '#14211d' : '#5f6e68') + '">' + mesCurto(m.mes) + '</text>';
-    });
-    return s + '</svg>';
-  }
+  const mesLongo = (m) => MESES_LONGOS[+m.slice(5, 7) - 1];
   function linhaFina(serie) {
-    const W = 72, H = 24;
+    const W = 96, H = 32;
     const v = serie.map((p) => p.porUn), mn = Math.min(...v), mx = Math.max(...v);
-    const px = (i) => 3 + (i * (W - 6)) / (serie.length - 1);
-    const py = (x) => (mx === mn ? H / 2 : 3 + (1 - (x - mn) / (mx - mn)) * (H - 6));
+    const px = (i) => 4 + (i * (W - 8)) / (serie.length - 1);
+    const py = (x) => (mx === mn ? H / 2 : 4 + (1 - (x - mn) / (mx - mn)) * (H - 8));
     const pts = v.map((x, i) => px(i).toFixed(1) + ',' + py(x).toFixed(1)).join(' ');
     return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
-      '<circle cx="' + px(v.length - 1).toFixed(1) + '" cy="' + py(v[v.length - 1]).toFixed(1) + '" r="3" fill="#257de0" stroke="#fff" stroke-width="2"/></svg>';
+      v.map((x, i) => '<circle cx="' + px(i).toFixed(1) + '" cy="' + py(x).toFixed(1) + '" r="3" fill="#257de0" stroke="#fff" stroke-width="2"/>').join('') + '</svg>';
   }
   function precoUn(porUn, base) {
-    if (base === 'g') return brl(porUn * 1000) + '/kg';
-    if (base === 'ml') return brl(porUn * 1000) + '/L';
-    return brl(porUn) + '/un';
+    if (base === 'g') return brl(porUn * 1000) + ' o kg';
+    if (base === 'ml') return brl(porUn * 1000) + ' o litro';
+    return brl(porUn) + ' a unidade';
+  }
+  const seta = (aberto) => '<span class="fe-seta" aria-hidden="true">' + (aberto ? '▴' : '▾') + '</span>';
+  function htmlHistItem(id) {
+    const it = itemDe(id);
+    const base = (it && it.base) || 'un';
+    const serie = L.precoNoTempo(E.historico, id);
+    if (!serie.length) return '<div class="fe-det"><p class="sub" style="margin:0">Ainda sem preço com quantidade para comparar.</p></div>';
+    let h = '<div class="fe-det"><div class="fe-hist"><div>';
+    serie.forEach((p) => { h += '<div class="fe-hl"><span>' + dataBR(p.dt) + '</span><b>' + precoUn(p.porUn, base) + '</b></div>'; });
+    h += '</div>' + (serie.length >= 2 ? linhaFina(serie) : '') + '</div>';
+    if (serie.length >= 2) {
+      const a = serie[0].porUn, b = serie[serie.length - 1].porUn, d = Math.round(((b - a) / a) * 100);
+      h += '<p class="sub" style="margin:6px 0 0">' + (d ? (d > 0 ? 'Subiu ' : 'Caiu ') + Math.abs(d) + '% desde ' + dataBR(serie[0].dt) + '.' : 'Mesmo preço desde ' + dataBR(serie[0].dt) + '.') + '</p>';
+    } else h += '<p class="sub" style="margin:6px 0 0">Na próxima compra deste item dá para comparar o preço.</p>';
+    return h + '</div>';
   }
   function htmlGastos() {
     const meses = L.gastosPorMes(E.historico, cat());
     let h = '<div class="card"><h3>Gastos com mercado</h3>' +
-      '<p class="sub">Tire foto do cupom e a IA lê cada produto e preço. ' + esc(AVISO_FOTO) + '</p>' +
-      '<button class="btn pri" id="feCupomFoto" style="width:100%;margin-bottom:12px">Registrar compra pela foto</button>';
-    if (!meses.length) return h + '<p class="sub">Ainda não há compras registradas.</p></div>';
-    const ult = meses.slice(-6);
-    const ver = mesVer && meses.some((m) => m.mes === mesVer) ? mesVer : ult[ult.length - 1].mes;
-    const usados = new Set(ult.flatMap((m) => Object.keys(emGrupos(m.porCat))));
-    h += '<div class="fe-leg">' + GRUPOS.filter(([k]) => usados.has(k)).map(([k, cor]) => '<span><i style="background:' + cor + '"></i>' + k + '</span>').join('') + '</div>' +
-      grafico(ult, ver) +
-      '<div class="fe-chips" role="group" aria-label="Mês">' + ult.map((m) => '<button class="chip' + (m.mes === ver ? ' on' : '') + '" data-mesver="' + m.mes + '" aria-pressed="' + (m.mes === ver) + '">' + mesCurto(m.mes) + '</button>').join('') + '</div>';
+      '<button class="btn pri" id="feCupomFoto" style="width:100%;margin:2px 0 6px">Registrar compra pela foto</button>' +
+      '<p class="sub">' + esc(AVISO_FOTO) + '</p>';
+    if (!meses.length) return h + '<p class="sub">Ainda não há compras registradas. Depois da primeira, aqui aparece quanto você gastou, em quê e como os preços mudam.</p></div>';
+    const ver = mesVer && meses.some((m) => m.mes === mesVer) ? mesVer : meses[meses.length - 1].mes;
+    const iv = meses.findIndex((m) => m.mes === ver);
+    const m = meses[iv], ant = meses[iv - 1];
+    const compras = ((E.historico && E.historico.compras) || []).filter((c) => String(c.dt).slice(0, 7) === ver).sort((a, b) => (a.dt < b.dt ? 1 : -1));
+    const meta = metaMercado();
+    // mês escolhido
+    if (meses.length > 1) h += '<div class="fe-chips" role="group" aria-label="Escolher o mês">' + meses.slice(-12).map((x) => '<button class="chip' + (x.mes === ver ? ' on' : '') + '" data-mesver="' + x.mes + '" aria-pressed="' + (x.mes === ver) + '">' + mesCurto(x.mes) + '</button>').join('') + '</div>';
+    h += '<div class="fe-big">' + brl(m.total) + '</div><p class="sub" style="margin:0 0 8px">gastos em ' + mesLongo(ver) + ' · ' + compras.length + (compras.length === 1 ? ' compra' : ' compras') +
+      (ant ? ' · ' + (m.total >= ant.total ? '+' : '−') + Math.abs(Math.round(((m.total - ant.total) / (ant.total || 1)) * 100)) + '% que ' + mesLongo(ant.mes) : '') + '</p>';
+    if (meta > 0) {
+      const pct = Math.round((m.total / meta) * 100);
+      h += '<div class="fe-meta"><span class="fe-trilho"><b style="width:' + Math.min(pct, 100) + '%;background:' + (pct > 100 ? '#dc3c3d' : '#00463c') + '"></b></span><span class="fe-val">' + pct + '% da meta de ' + brl(meta) + (pct > 100 ? ' · passou ' + brl(m.total - meta) : ' · sobram ' + brl(meta - m.total)) + '</span></div>';
+    }
+    // por categoria (toque para ver os itens)
     const g = L.gastosDoMes(E.historico, cat(), ver);
-    const grupos = Object.entries(emGrupos(Object.fromEntries(g.cats.map((c) => [c.cat, c.v])))).sort((a, b) => b[1] - a[1]);
-    h += '<div class="fe-grupo">Onde mais gastei em ' + mesCurto(ver) + ' · ' + brl(g.total) + '</div>';
+    const grupos = Object.entries(emGrupos(m.porCat)).sort((a, b) => b[1] - a[1]);
+    h += '<div class="fe-grupo">Em que gastei · toque para ver os itens</div>';
     grupos.forEach(([k, v]) => {
-      const pct = g.total ? Math.round((v / g.total) * 100) : 0;
-      h += '<div class="fe-barra"><span><i style="background:' + COR[k] + '"></i>' + k + '</span><span class="fe-trilho"><b style="width:' + pct + '%;background:' + COR[k] + '"></b></span><span class="fe-val">' + brl(v) + ' · ' + pct + '%</span></div>';
-    });
-    if (g.itens.length) {
-      h += '<div class="fe-grupo">Itens que mais pesaram</div>';
-      g.itens.slice(0, 10).forEach((it) => {
-        const serie = it.id ? L.precoNoTempo(E.historico, it.id) : [];
-        const base = (it.id && itemDe(it.id) && itemDe(it.id).base) || 'un';
-        let nota = '';
-        if (serie.length >= 2) {
-          const a = serie[0].porUn, b = serie[serie.length - 1].porUn, d = Math.round(((b - a) / a) * 100);
-          nota = precoUn(b, base) + (d ? ' · ' + (d > 0 ? 'subiu ' : 'caiu ') + Math.abs(d) + '% desde ' + dataBR(serie[0].dt) : ' · mesmo preço');
-        } else if (serie.length === 1) nota = precoUn(serie[0].porUn, base);
-        h += '<div class="fe-row"><span class="nm">' + esc(it.n) + (nota ? '<small>' + esc(nota) + '</small>' : '') + '</span>' + (serie.length >= 2 ? linhaFina(serie) : '') + '<b>' + brl(it.v) + '</b></div>';
+      const pct = m.total ? Math.round((v / m.total) * 100) : 0;
+      const aberto = grupoAberto === k;
+      h += '<button class="fe-lin" data-grupo="' + esc(k) + '" aria-expanded="' + aberto + '"><span class="fe-lt"><span><i class="fe-bol" style="background:' + COR[k] + '"></i><b>' + k + '</b></span><small>' + esc(DESC[k]) + '</small>' +
+        '<span class="fe-trilho"><b style="width:' + pct + '%;background:' + COR[k] + '"></b></span></span><span class="fe-lv"><b>' + brl(v) + '</b><small>' + pct + '%</small>' + seta(aberto) + '</span></button>';
+      if (!aberto) return;
+      if (k === 'Sem detalhe' || k === 'Frete') {
+        h += '<div class="fe-det"><p class="sub" style="margin:0">' + (k === 'Frete' ? 'Frete pago nos pedidos online do mês.' : 'O cupom desta compra não foi lido item a item. Com a foto do cupom, a próxima compra vem toda detalhada.') + '</p></div>';
+        return;
+      }
+      const dele = g.itens.filter((it) => grupoDe(it.cat) === k);
+      h += '<div class="fe-det">';
+      dele.forEach((it) => {
+        const ab = it.id && itemAberto === it.id;
+        h += it.id
+          ? '<button class="fe-lin fe-sub" data-item="' + esc(it.id) + '" aria-expanded="' + ab + '"><span class="fe-lt"><span>' + esc(it.n) + '</span><small>ver preço ao longo do tempo</small></span><span class="fe-lv"><b>' + brl(it.v) + '</b>' + seta(ab) + '</span></button>' + (ab ? htmlHistItem(it.id) : '')
+          : '<div class="fe-lin fe-sub"><span class="fe-lt"><span>' + esc(it.n) + '</span></span><span class="fe-lv"><b>' + brl(it.v) + '</b></span></div>';
       });
+      h += '</div>';
+    });
+    // compras do mês (toque para ver o que veio)
+    h += '<div class="fe-grupo">Compras de ' + mesLongo(ver) + '</div>';
+    compras.forEach((c) => {
+      const ab = compraAberta === c.id;
+      const n = (c.itens || []).length;
+      h += '<button class="fe-lin" data-compra="' + esc(c.id) + '" aria-expanded="' + ab + '"><span class="fe-lt"><span><b>' + dataBR(c.dt) + '</b> · ' + esc(c.loja || (c.tipo === 'online' ? 'Pedido online' : 'Mercado')) + '</span><small>' + n + (n === 1 ? ' item' : ' itens') + (c.forma ? ' · ' + esc(c.forma) : '') + (c.foto ? ' · pela foto' : '') + '</small></span><span class="fe-lv"><b>' + brl(c.total) + '</b>' + seta(ab) + '</span></button>';
+      if (!ab) return;
+      h += '<div class="fe-det">';
+      let soma = 0;
+      (c.itens || []).slice().sort((a, b) => (+b.preco || 0) - (+a.preco || 0)).forEach((it) => {
+        soma += +it.preco || 0;
+        const q = it.q ? fmtQ(it.q, it.base || ((itemDe(it.id) || {}).base)) : '';
+        h += '<div class="fe-hl"><span>' + esc(it.n) + (q ? ' <small>' + q + '</small>' : '') + '</span><b>' + (it.preco ? brl(it.preco) : '—') + '</b></div>';
+      });
+      const resto = Math.round(((+c.total || 0) - soma - (+c.frete || 0)) * 100) / 100;
+      if (+c.frete) h += '<div class="fe-hl"><span>Frete</span><b>' + brl(c.frete) + '</b></div>';
+      if (resto >= 0.05) h += '<div class="fe-hl"><span>Sem detalhe <small>não aparece item a item</small></span><b>' + brl(resto) + '</b></div>';
+      h += '</div>';
+    });
+    // evolução (só com 2 meses ou mais; cada coluna é um botão)
+    if (meses.length > 1) {
+      const ult = meses.slice(-6), max = Math.max(...ult.map((x) => x.total), 1);
+      h += '<div class="fe-grupo">Mês a mês</div><div class="fe-cols">' + ult.map((x) => '<button class="fe-col' + (x.mes === ver ? ' on' : '') + '" data-mesver="' + x.mes + '" aria-label="' + mesLongo(x.mes) + ': ' + brl(x.total) + '"><small>' + brl(x.total).replace(',00', '') + '</small><span style="height:' + Math.max(4, Math.round((x.total / max) * 90)) + 'px"></span><b>' + mesCurto(x.mes) + '</b></button>').join('') + '</div>';
     }
     return h + '</div>';
   }
@@ -925,7 +968,10 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.parte) { parte = b.dataset.parte; desenhar(); return; }
-      if (b.dataset.mesver) { mesVer = b.dataset.mesver; desenhar(); return; }
+      if (b.dataset.mesver) { mesVer = b.dataset.mesver; grupoAberto = compraAberta = itemAberto = null; desenhar(); return; }
+      if (b.dataset.grupo) { grupoAberto = grupoAberto === b.dataset.grupo ? null : b.dataset.grupo; itemAberto = null; desenhar(); return; }
+      if (b.dataset.compra) { compraAberta = compraAberta === b.dataset.compra ? null : b.dataset.compra; desenhar(); return; }
+      if (b.dataset.item) { itemAberto = itemAberto === b.dataset.item ? null : b.dataset.item; desenhar(); return; }
       if (b.id === 'feCupomFoto') return pedirFoto(false);
       if (b.id === 'feCupomFechar') return pedirFoto(true);
       if (b.id === 'feCupomNao') { cupom = null; desenhar(); return; }

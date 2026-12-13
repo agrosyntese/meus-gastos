@@ -400,7 +400,8 @@
       for (const it of c.itens || []) {
         if (!(+it.preco > 0)) continue;
         const k = it.id || 'n:' + normalizar(it.n);
-        const o = itens[k] || (itens[k] = { id: it.id || null, n: (it.id && mapaCat(catalogo)[it.id] && mapaCat(catalogo)[it.id].n) || it.n, v: 0 });
+        const cm = mapaCat(catalogo);
+        const o = itens[k] || (itens[k] = { id: it.id || null, n: (it.id && cm[it.id] && cm[it.id].n) || it.n, v: 0, cat: catDe(it, cm) });
         o.v = centavos(o.v + +it.preco);
       }
     }
