@@ -3,7 +3,7 @@
 // e mantém uma cópia cifrada no aparelho para abrir sem internet. O que você muda num aparelho aparece no outro em segundos.
 (function () {
   'use strict';
-  const VERSAO = 10;
+  const VERSAO = 11;
   const NUVEM = { url: 'https://ptsogcovvqqyteanqmrm.supabase.co', chave: 'sb_publishable_1G4wsVWxbz5pCUzLBtC9cw_83q3G0Hu' }; // chave pública (pode ficar à vista)
   const SAL = 'meus-gastos/v1';
   const K = { senha: 'gs-senha', fila: 'gs-fila', cache: 'gs-cache' };
@@ -192,8 +192,7 @@
   #gs-gate input{font:inherit;font-size:18px;padding:13px 14px;border-radius:10px;border:0;color:#14211d;background:#fff}
   #gs-gate button{font:inherit;font-weight:600;padding:13px;border-radius:10px;border:0;background:#e6f5c8;color:#00463c}
   #gs-gate .err{color:#ffb4a6;min-height:1.5em}
-  #gs-info{font-size:13px;color:var(--mut);padding:10px max(5vw,16px) 0;margin:0}
-  #gs-info.alerta{color:var(--coralink)}`;
+`;
   document.head.appendChild(css);
 
   function gate(msg) {
@@ -245,12 +244,13 @@
     const quando = (ms) => { const d = new Date(ms), hoje = new Date(), ontem = new Date(Date.now() - 864e5); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       return d.toDateString() === hoje.toDateString() ? 'hoje às ' + h : d.toDateString() === ontem.toDateString() ? 'ontem às ' + h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' às ' + h; };
     const ult = Math.max(ALTERADO, ...FILA.map((f) => f.ts));
-    let t = '[v' + VERSAO + '] ' + (ult ? 'Última alteração: ' + quando(ult) + ' · ' : '');
-    if (ERRO && ERRO !== 'senha') t += ERRO + (n ? ' ' + n + (n > 1 ? ' mudanças ficam guardadas aqui' : ' mudança fica guardada aqui') + ' e sobem quando voltar.' : ' Mostrando a última cópia guardada.');
-    else if (n) t += 'Salvando ' + n + (n > 1 ? ' mudanças…' : ' mudança…');
-    else if (ULTIMA) t += 'Tudo salvo na nuvem · conferido às ' + new Date(ULTIMA).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.';
-    else t += 'Abrindo…';
-    el.innerHTML = t.replace(/^(\[v\d+\] )(Última alteração: [^·]+)/, '$1<b>$2</b>');
+    const alt = ult ? 'última alteração ' + quando(ult) : '';
+    let t;
+    if (ERRO && ERRO !== 'senha') t = '⚠ ' + ERRO + (n ? ' ' + n + (n > 1 ? ' mudanças ficam guardadas aqui' : ' mudança fica guardada aqui') + ' e sobem quando voltar.' : ' Mostrando a última cópia guardada.');
+    else if (n) t = 'Salvando ' + n + (n > 1 ? ' mudanças…' : ' mudança…');
+    else if (ULTIMA) t = '<span class="dotok">●</span> Tudo salvo' + (alt ? ' · ' + alt : '');
+    else t = 'Abrindo…';
+    el.innerHTML = t + ' <span class="ver">· v' + VERSAO + '</span>';
     el.className = ERRO && ERRO !== 'senha' ? 'alerta' : '';
   }
   function aviso(t) { const el = document.getElementById('toast'); if (!el) return alert(t); el.textContent = t; el.classList.add('on'); clearTimeout(aviso.h); aviso.h = setTimeout(() => el.classList.remove('on'), 3500); }
