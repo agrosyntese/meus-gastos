@@ -305,7 +305,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="pwa.js?v=8"></script>
+<script src="pwa.js?v=9"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -828,6 +828,15 @@ function bases(){
     {k:'manual',t:'Um valor que eu digito',v:DIN.manual||0,d:'manual'}];
 }
 function custo(){const bs=bases();const b=bs.find(x=>x.k===DIN.base)||bs[0];return b.k==='media'&&!b.v?bs[1].v:b.v}
+// rendimento desde o dia do saldo informado: CDI rende por dia útil (252 no ano). Sem IR, como o banco mostra o saldo.
+function rendeDesde(){
+  const D=DIN.data;if(!D)return 0;
+  const [y,m,d]=D.split('-').map(Number);const ini=new Date(y,m-1,d),hoje=new Date();hoje.setHours(0,0,0,0);
+  let uteis=0;for(const x=new Date(ini);x<hoje;){x.setDate(x.getDate()+1);const w=x.getDay();if(w&&w<6)uteis++}
+  if(!uteis)return 0;
+  const dia=Math.pow(1+(+DIN.cdi||0)/100,1/252)-1;
+  return DIN.contas.reduce((a,c)=>a+Math.max(0,+c.v||0)*(Math.pow(1+dia*((c.cdi==null?cdiPad(c.n):+c.cdi)/100),uteis)-1),0);
+}
 function movDesde(){
   const D=DIN.data||'';let saiu=0,entrou=0;
   if(D)for(const r of rows){const quando=r.pg||r.dt;if(!quando||quando<=D)continue;
@@ -837,7 +846,8 @@ function movDesde(){
 function projetar(){
   const informado=DIN.contas.reduce((a,c)=>a+(+c.v||0),0);
   const mv=movDesde();
-  const total=informado-mv.saiu+mv.entrou;
+  const rendeu0=rendeDesde();
+  const total=informado-mv.saiu+mv.entrou+rendeu0;
   const fimMes=realYM()+'-31';
   const pend=rows.filter(r=>r.t==='saida'&&!isCard(r)&&!r.p&&r.dt&&r.dt<=fimMes).reduce((a,r)=>a+r.v,0);
   const extra=DIN.extras.reduce((a,x)=>a+(+x.v||0),0);
@@ -846,12 +856,12 @@ function projetar(){
   const start=s,tx=taxaMes(),rendeHoje=Math.max(0,total)*tx;let meses=null,rendeu=0;
   // sem render, para comparar
   const mesesSem=liq<=0?Infinity:Math.max(0,start)/liq;
-  if(liq<=0||(start>0&&start*tx>=liq))return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity,tx,rendeHoje,rendeu,mesesSem};
+  if(liq<=0||(start>0&&start*tx>=liq))return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity,tx,rendeHoje,rendeu,mesesSem,rendeu0};
   for(let i=1;i<=60;i++){m++;if(m>11){m=0;y++}
     const prev=s;const r=s>0?s*tx:0;rendeu+=r;s=s+r-liq;pts.push({y,m,s});
     if(s<0){meses=i-1+Math.max(0,prev+r)/liq;break}}
   if(meses==null)meses=60;
-  return {total,informado,mv,pend,extra,c,liq,start,pts,meses,tx,rendeHoje,rendeu,mesesSem};
+  return {total,informado,mv,pend,extra,c,liq,start,pts,meses,tx,rendeHoje,rendeu,mesesSem,rendeu0};
 }
 function fimTxt(p){
   if(p.meses===Infinity)return p.c>0?{big:'Não acaba',small:p.liq>0?'O que o dinheiro rende por mês cobre o que sai.':'O que entra por mês cobre o que sai.'}:{big:'—',small:'Falta saber quanto sai por mês: escolha a base abaixo.'};
@@ -874,7 +884,7 @@ function dinTop(p){
   const ano=p.tx?(Math.pow(1+p.tx,12)-1)*100:0;
   $('dRend').textContent=p.informado?(p.tx>0?`Hoje rende uns ${brl(p.rendeHoje)} por mês (${(p.tx*100).toLocaleString('pt-BR',{maximumFractionDigits:2})}% ao mês, ${ano.toLocaleString('pt-BR',{maximumFractionDigits:1})}% ao ano, já sem IR).`:'Sem rendimento: coloque o "% CDI" das contas que rendem.'):'';
   const dd=DIN.data?DIN.data.split('-').reverse().join('/'):'';
-  $('dTot').innerHTML=DIN.data&&(p.mv.saiu||p.mv.entrou)?`Informado em ${esc(dd)}: ${esc(brl(p.informado))}<br><span style="font-weight:400;color:var(--mut)">− pago desde então ${esc(brl(p.mv.saiu))} + entrou ${esc(brl(p.mv.entrou))}</span><br>Saldo agora: ${esc(brl(p.total))}`:'Total: '+esc(brl(p.total));
+  $('dTot').innerHTML=DIN.data&&(p.mv.saiu||p.mv.entrou||p.rendeu0)?`Informado em ${esc(dd)}: ${esc(brl(p.informado))}<br><span style="font-weight:400;color:var(--mut)">− pago desde então ${esc(brl(p.mv.saiu))} + entrou ${esc(brl(p.mv.entrou))}${p.rendeu0?` + rendeu uns ${esc(brl(p.rendeu0))}`:''}</span><br>Saldo agora: ${esc(brl(p.total))}`:'Total: '+esc(brl(p.total));
   drawDin(p);
 }
 function renderDin(){
