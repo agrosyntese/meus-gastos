@@ -51,7 +51,7 @@
   // hora da última mudança feita em qualquer aparelho (vai cifrada dentro de cada item, campo _em)
   let ALTERADO = CACHE.em || 0;
   const marcar = (t) => { if (+t > ALTERADO) { ALTERADO = +t; CACHE.em = ALTERADO; } };
-  const colSubs = [], cfgSubs = [];
+  const colSubs = [], docSubs = {}; // docSubs: id -> [callback]
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   function vista() {
@@ -62,9 +62,11 @@
   function emitir() {
     const v = vista();
     const docs = Object.keys(v).filter((k) => k.startsWith('lanc/')).map((k) => ({ id: k.slice(5), data: () => v[k] }));
-    const cfg = v['config/ajustes'] || null;
     colSubs.forEach((cb) => { try { cb({ docs }); } catch (e) { console.error(e); } });
-    cfgSubs.forEach((cb) => { try { cb({ exists: !!cfg, data: () => cfg }); } catch (e) { console.error(e); } });
+    for (const id of Object.keys(docSubs)) {
+      const d = v[id] || null;
+      docSubs[id].forEach((cb) => { try { cb({ exists: !!d, data: () => clone(d) }); } catch (e) { console.error(e); } });
+    }
     status();
   }
   function anotar(id, novo) {
@@ -118,7 +120,7 @@
     update: async (d) => { const a = atual(id); if (a) anotar(id, Object.assign(clone(a), clone(d))); },
     delete: async () => anotar(id, null),
     get: async () => { const a = atual(id); return { exists: !!a, data: () => a }; },
-    onSnapshot(cb) { cfgSubs.push(cb); setTimeout(emitir, 0); return () => {}; },
+    onSnapshot(cb) { (docSubs[id] = docSubs[id] || []).push(cb); setTimeout(emitir, 0); return () => { docSubs[id] = docSubs[id].filter((x) => x !== cb); }; },
   });
   const db = {
     collection: () => ({
@@ -179,6 +181,7 @@
     };
   }
   const DITADO = ditado();
+  window.gsNovoDitado = ditado; // microfone próprio para outras partes (ex.: a feira), sem misturar com o dos gastos
   window.claude = { use: (n) => (n === 'db' ? pronto : n === 'dictation' ? Promise.resolve(DITADO) : Promise.resolve(null)) };
 
   // ---------- tela da senha e aviso de sincronização ----------
