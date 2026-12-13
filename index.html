@@ -118,6 +118,9 @@ td.r,th.r{text-align:right}
 .acc{display:grid;grid-template-columns:1fr 150px 30px;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);align-items:center}
 .acc input{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--card)}
 .acc input.r{text-align:right}
+.acc.rend{grid-template-columns:1fr 130px 64px 30px}
+.acchead{display:grid;grid-template-columns:1fr 130px 64px 30px;gap:6px;font-size:12px;color:var(--mut);padding-top:8px}
+.acchead span:nth-child(n+2){text-align:right}
 .choices{display:grid;gap:6px}
 .choice{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
 .choice.on{border-color:var(--g2);background:var(--soft)}
@@ -159,6 +162,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
   .stack.lanc td .paybtn{margin:4px 0 0;display:inline-block}
   .ano td,.ano th{padding:7px 4px;font-size:13px}
   .acc{grid-template-columns:1fr 120px 30px}
+  .acc.rend,.acchead{grid-template-columns:1fr 104px 52px 30px}
   .sec h3 .btn{padding:6px 10px!important}
 }
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.mes h1{min-width:0}}
@@ -258,10 +262,13 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
   <div class="grid2" style="margin-top:22px">
     <div>
       <h3 style="font-size:19px;margin-bottom:4px">Quanto você tem</h3>
-      <p class="sub">Some a conta e as caixinhas. Atualize sempre que olhar o saldo no banco.</p>
+      <p class="sub">Some a conta e as caixinhas. Atualize sempre que olhar o saldo no banco. Em "% CDI", quanto cada uma rende (caixinha e conta Nubank = 100; dinheiro vivo = 0).</p>
+      <div class="acchead"><span>Conta</span><span>Saldo</span><span>% CDI</span><span></span></div>
       <div id="dAcc"></div>
       <div class="dact" style="justify-content:space-between;margin-top:10px"><button class="btn" id="dAdd">+ Adicionar conta ou caixinha</button><span class="tot" id="dTot"></span></div>
       <p class="sub" style="margin-top:10px">Saldo conferido em <input type="date" id="dDate" class="minput" style="width:150px;text-align:left"></p>
+      <p class="sub" style="margin-top:10px">CDI hoje <input id="dCdi" class="minput" inputmode="decimal" style="width:76px"> % ao ano · Imposto de renda sobre o que rende <input id="dIr" class="minput" inputmode="decimal" style="width:64px"> %</p>
+      <p class="sub" id="dRend" style="margin-top:4px"></p>
     </div>
     <div>
       <h3 style="font-size:19px;margin-bottom:4px">Quanto sai por mês</h3>
@@ -298,7 +305,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="pwa.js?v=7"></script>
+<script src="pwa.js?v=8"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -729,7 +736,7 @@ $('cfgSave').onclick=async()=>{
 function applyCfg(v){
   META=v&&v.meta&&typeof v.meta==='object'?Object.fromEntries(Object.entries(v.meta).filter(([k,x])=>CATS.saida.includes(k)&&typeof x==='number')):{...DEF_META};
   if(!dinDirty){const d=v&&v.din&&typeof v.din==='object'?v.din:null;
-    DIN=d?{contas:Array.isArray(d.contas)?d.contas.map(c=>({n:String(c.n??''),v:+c.v||0})):[],data:/^\d{4}-\d\d-\d\d$/.test(d.data||'')?d.data:'',base:['media','metas','fixas','manual'].includes(d.base)?d.base:'media',manual:+d.manual||0,renda:+d.renda||0,extras:Array.isArray(d.extras)?d.extras.map(x=>({n:String(x.n??''),v:+x.v||0})):[]}:JSON.parse(JSON.stringify(DEF_DIN));}
+    DIN=d?{cdi:d.cdi==null?13.65:+d.cdi||0,ir:d.ir==null?17.5:+d.ir||0,contas:Array.isArray(d.contas)?d.contas.map(c=>({n:String(c.n??''),v:+c.v||0,cdi:c.cdi==null?cdiPad(c.n):+c.cdi||0})):[],data:/^\d{4}-\d\d-\d\d$/.test(d.data||'')?d.data:'',base:['media','metas','fixas','manual'].includes(d.base)?d.base:'media',manual:+d.manual||0,renda:+d.renda||0,extras:Array.isArray(d.extras)?d.extras.map(x=>({n:String(x.n??''),v:+x.v||0})):[]}:JSON.parse(JSON.stringify(DEF_DIN));}
   FIXAS=v&&Array.isArray(v.fixas)?v.fixas.map(x=>({d:String(x.d??''),c:CATS.saida.includes(x.c)?x.c:'Outros',v:+x.v||0,dia:+x.dia||10,f:FORMAS.includes(x.f)?x.f:'Pix',...(+x.cada>1?{cada:+x.cada,ini:/^\d{4}-\d\d$/.test(x.ini||'')?x.ini:realYM()}:{})})):DEF_FIXAS.map(x=>({...x}));
   render();if(tab==='cfg'&&!$('cfgMsg').textContent.startsWith('Alterações')){cfgDraft=null;renderCfg()}
 }
@@ -800,7 +807,12 @@ $('mailList').addEventListener('click',async e=>{
 });
 
 /* ---------- meu dinheiro / até quando dura ---------- */
-const DEF_DIN={contas:[{n:'Conta corrente',v:0},{n:'Reserva de emergência',v:0},{n:'Sobrevivência',v:0}],data:'',base:'media',manual:0,renda:0,extras:[]};
+const DEF_DIN={contas:[{n:'Conta corrente',v:0,cdi:100},{n:'Reserva de emergência',v:0,cdi:100},{n:'Sobrevivência',v:0,cdi:100}],data:'',base:'media',manual:0,renda:0,extras:[],cdi:13.65,ir:17.5};
+const cdiPad=n=>/dinheiro|vivo|esp[eé]cie|carteira/i.test(n||'')?0:100;
+// quanto o dinheiro rende por mês, já sem imposto (média ponderada pelos saldos)
+function taxaMes(){const tot=DIN.contas.reduce((a,c)=>a+Math.max(0,+c.v||0),0);if(!tot)return 0;
+  const base=Math.pow(1+(+DIN.cdi||0)/100,1/12)-1,liq=1-Math.min(100,Math.max(0,+DIN.ir||0))/100;
+  return DIN.contas.reduce((a,c)=>a+Math.max(0,+c.v||0)*base*((c.cdi==null?cdiPad(c.n):+c.cdi)/100)*liq,0)/tot}
 let DIN=JSON.parse(JSON.stringify(DEF_DIN)),dinDirty=false;
 const realYM=()=>{const n=new Date();return n.getFullYear()+'-'+pad(n.getMonth()+1)};
 function mediaSaida(){
@@ -831,16 +843,18 @@ function projetar(){
   const extra=DIN.extras.reduce((a,x)=>a+(+x.v||0),0);
   const c=custo(),liq=c-(+DIN.renda||0);
   let s=total-pend-extra;const pts=[];const n=new Date();let y=n.getFullYear(),m=n.getMonth();
-  const start=s;let meses=null;
-  if(liq<=0)return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity};
+  const start=s,tx=taxaMes(),rendeHoje=Math.max(0,total)*tx;let meses=null,rendeu=0;
+  // sem render, para comparar
+  const mesesSem=liq<=0?Infinity:Math.max(0,start)/liq;
+  if(liq<=0||(start>0&&start*tx>=liq))return {total,informado,mv,pend,extra,c,liq,start,pts:[],meses:Infinity,tx,rendeHoje,rendeu,mesesSem};
   for(let i=1;i<=60;i++){m++;if(m>11){m=0;y++}
-    const prev=s;s-=liq;pts.push({y,m,s});
-    if(s<0){meses=i-1+Math.max(0,prev)/liq;break}}
+    const prev=s;const r=s>0?s*tx:0;rendeu+=r;s=s+r-liq;pts.push({y,m,s});
+    if(s<0){meses=i-1+Math.max(0,prev+r)/liq;break}}
   if(meses==null)meses=60;
-  return {total,informado,mv,pend,extra,c,liq,start,pts,meses};
+  return {total,informado,mv,pend,extra,c,liq,start,pts,meses,tx,rendeHoje,rendeu,mesesSem};
 }
 function fimTxt(p){
-  if(p.meses===Infinity)return p.c>0?{big:'Não acaba',small:'O que entra por mês cobre o que sai.'}:{big:'—',small:'Falta saber quanto sai por mês: escolha a base abaixo.'};
+  if(p.meses===Infinity)return p.c>0?{big:'Não acaba',small:p.liq>0?'O que o dinheiro rende por mês cobre o que sai.':'O que entra por mês cobre o que sai.'}:{big:'—',small:'Falta saber quanto sai por mês: escolha a base abaixo.'};
   if(p.start<=0)return {big:'Já acabou',small:'O que falta pagar é maior do que o que você tem.'};
   const n=new Date();const full=Math.floor(p.meses);let y=n.getFullYear(),m=n.getMonth()+full;y+=Math.floor(m/12);m%=12;
   const frac=p.meses-full;
@@ -856,18 +870,22 @@ function renderRunway(){
 function dinTop(p){
   const f=fimTxt(p);
   $('dEnd').textContent=p.informado?f.big:'—';$('dEnd').className='big'+(p.meses<3?' low':'');
-  $('dEndS').textContent=p.informado?`${f.small} Hoje você tem ${brl(p.total)}. Ainda faltam pagar ${brl(p.pend)} deste mês${p.extra?' e '+brl(p.extra)+' de gastos extras':''}. Sai uns ${brl(p.c)} por mês${DIN.renda?' e entra '+brl(DIN.renda):''}.`:'Coloque abaixo quanto você tem na conta e nas caixinhas.';
+  $('dEndS').textContent=p.informado?`${f.small} Hoje você tem ${brl(p.total)}. Ainda faltam pagar ${brl(p.pend)} deste mês${p.extra?' e '+brl(p.extra)+' de gastos extras':''}. Sai uns ${brl(p.c)} por mês${DIN.renda?' e entra '+brl(DIN.renda):''}.${p.tx>0?` Com o CDI, o dinheiro rende uns ${brl(p.rendeHoje)} este mês (já sem IR)${p.meses!==Infinity&&p.mesesSem!==Infinity?`, e até acabar rende uns ${brl(p.rendeu)} no total. Sem render, duraria até ${(()=>{const q=fimTxt(Object.assign({},p,{meses:p.mesesSem}));return q.big.toLowerCase()})()}`:''}.`:''}`:'Coloque abaixo quanto você tem na conta e nas caixinhas.';
+  const ano=p.tx?(Math.pow(1+p.tx,12)-1)*100:0;
+  $('dRend').textContent=p.informado?(p.tx>0?`Hoje rende uns ${brl(p.rendeHoje)} por mês (${(p.tx*100).toLocaleString('pt-BR',{maximumFractionDigits:2})}% ao mês, ${ano.toLocaleString('pt-BR',{maximumFractionDigits:1})}% ao ano, já sem IR).`:'Sem rendimento: coloque o "% CDI" das contas que rendem.'):'';
   const dd=DIN.data?DIN.data.split('-').reverse().join('/'):'';
   $('dTot').innerHTML=DIN.data&&(p.mv.saiu||p.mv.entrou)?`Informado em ${esc(dd)}: ${esc(brl(p.informado))}<br><span style="font-weight:400;color:var(--mut)">− pago desde então ${esc(brl(p.mv.saiu))} + entrou ${esc(brl(p.mv.entrou))}</span><br>Saldo agora: ${esc(brl(p.total))}`:'Total: '+esc(brl(p.total));
   drawDin(p);
 }
 function renderDin(){
   const p=projetar();
-  $('dAcc').innerHTML=DIN.contas.map((c,i)=>`<div class="acc" data-i="${i}"><input data-k="n" value="${esc(c.n)}" aria-label="Nome da conta"><input class="r" data-k="v" inputmode="decimal" value="${esc(fmtN(+c.v||0))}" aria-label="Saldo"><button class="ic" data-k="rm" title="Tirar">✕</button></div>`).join('');
+  $('dAcc').innerHTML=DIN.contas.map((c,i)=>`<div class="acc rend" data-i="${i}"><input data-k="n" value="${esc(c.n)}" aria-label="Nome da conta"><input class="r" data-k="v" inputmode="decimal" value="${esc(fmtN(+c.v||0))}" aria-label="Saldo"><input class="r" data-k="cdi" inputmode="decimal" value="${esc(String(+c.cdi||0).replace('.',','))}" aria-label="Rende quantos % do CDI"><button class="ic" data-k="rm" title="Tirar">✕</button></div>`).join('');
   $('dTot').textContent='Total: '+brl(p.total);
   $('dDate').value=DIN.data||'';
   $('dBase').innerHTML=bases().map(b=>`<label class="choice${b.k===DIN.base?' on':''}"><input type="radio" name="base" value="${b.k}"${b.k===DIN.base?' checked':''}><span class="t">${esc(b.t)}</span><span class="a">${b.k==='manual'?`<input class="minput" id="dManual" inputmode="decimal" value="${esc(fmtN(DIN.manual||0))}" aria-label="Valor por mês">`:esc(brl(b.v))}</span><span class="d">${b.k==='manual'?'Para testar outro valor, por exemplo um mês mais apertado.':esc(b.d)}</span></label>`).join('');
   $('dRenda').value=DIN.renda?fmtN(DIN.renda):'';
+  if(document.activeElement!==$('dCdi'))$('dCdi').value=String(+DIN.cdi||0).replace('.',',');
+  if(document.activeElement!==$('dIr'))$('dIr').value=String(+DIN.ir||0).replace('.',',');
   $('dExtra').innerHTML=DIN.extras.map((x,i)=>`<div class="acc" data-i="${i}"><input data-k="n" value="${esc(x.n)}" aria-label="Gasto extra"><input class="r" data-k="v" inputmode="decimal" value="${esc(fmtN(+x.v||0))}" aria-label="Valor"><button class="ic" data-k="rm" title="Tirar">✕</button></div>`).join('');
   dinTop(p);
 }
@@ -888,9 +906,12 @@ function drawDin(p){
 }
 let dinT=null;
 function dinChanged(){dinDirty=true;$('dMsg').textContent='Salvando…';dinTop(projetar());renderRunway();clearTimeout(dinT);dinT=setTimeout(saveDin,1500)}
-$('dAcc').addEventListener('input',e=>{const r=e.target.closest('.acc');if(!r)return;const c=DIN.contas[+r.dataset.i];if(e.target.dataset.k==='v'){c.v=num(e.target.value)||0;DIN.data=todayISO();$('dDate').value=DIN.data}else c.n=e.target.value;dinChanged()});
+$('dAcc').addEventListener('input',e=>{const r=e.target.closest('.acc');if(!r)return;const c=DIN.contas[+r.dataset.i];if(e.target.dataset.k==='v'){c.v=num(e.target.value)||0;DIN.data=todayISO();$('dDate').value=DIN.data}else if(e.target.dataset.k==='cdi')c.cdi=pct(e.target.value);else c.n=e.target.value;dinChanged()});
 $('dAcc').addEventListener('click',e=>{if(e.target.dataset.k!=='rm')return;DIN.contas.splice(+e.target.closest('.acc').dataset.i,1);dinChanged();renderDin()});
-$('dAdd').onclick=()=>{DIN.contas.push({n:'Nova caixinha',v:0});dinChanged();renderDin()};
+const pct=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)&&x>=0?x:0};
+$('dCdi').addEventListener('input',e=>{DIN.cdi=pct(e.target.value);dinChanged()});
+$('dIr').addEventListener('input',e=>{DIN.ir=pct(e.target.value);dinChanged()});
+$('dAdd').onclick=()=>{DIN.contas.push({n:'Nova caixinha',v:0,cdi:100});dinChanged();renderDin()};
 $('dDate').onchange=e=>{DIN.data=e.target.value;dinChanged()};
 $('dBase').addEventListener('change',e=>{if(e.target.name==='base'){DIN.base=e.target.value;dinChanged();renderDin()}});
 $('dBase').addEventListener('input',e=>{if(e.target.id==='dManual'){DIN.manual=num(e.target.value)||0;dinChanged()}});
@@ -902,7 +923,7 @@ $('runway').onclick=()=>document.querySelector('.tab[data-t="din"]').click();
 $('dSave').onclick=()=>{clearTimeout(dinT);saveDin(true)};
 async function saveDin(loud){
   if(!cfgDoc){$('dMsg').textContent='Não salvou: o banco não carregou. Abra o app pelo Claude.';if(loud)toast('O banco ainda não carregou.');return}
-  const din={contas:DIN.contas.filter(c=>c.n.trim()).map(c=>({n:c.n.trim().slice(0,40),v:+c.v||0})),data:DIN.data||'',base:DIN.base,manual:+DIN.manual||0,renda:+DIN.renda||0,extras:DIN.extras.filter(x=>x.n.trim()).map(x=>({n:x.n.trim().slice(0,40),v:+x.v||0}))};
+  const din={cdi:+DIN.cdi||0,ir:+DIN.ir||0,contas:DIN.contas.filter(c=>c.n.trim()).map(c=>({n:c.n.trim().slice(0,40),v:+c.v||0,cdi:+c.cdi||0})),data:DIN.data||'',base:DIN.base,manual:+DIN.manual||0,renda:+DIN.renda||0,extras:DIN.extras.filter(x=>x.n.trim()).map(x=>({n:x.n.trim().slice(0,40),v:+x.v||0}))};
   try{await cfgDoc.set({meta:META,fixas:FIXAS,din,ts:Date.now()});dinDirty=false;$('dMsg').textContent='Salvo automaticamente.';if(loud)toast('Saldo salvo.')}
   catch(err){$('dMsg').textContent='Não consegui salvar ('+(err&&(err.code||err.message)||'erro')+').';toast('Não consegui salvar o saldo.')}
 }
