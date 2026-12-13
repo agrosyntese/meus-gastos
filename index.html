@@ -298,7 +298,7 @@ tr.codrow td{background:var(--soft);padding:10px 12px;border-radius:0 0 10px 10p
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="pwa.js?v=5"></script>
+<script src="pwa.js?v=6"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -465,26 +465,103 @@ function drawChart(ms){
 }
 
 /* ---------- lançamento por texto / voz ---------- */
-function localParse(text){
-  const out=[];
-  for(const part of text.split(/\s*(?:[;\n]| e (?=(?:gastei|paguei|recebi|comprei)))\s*/i)){
-    const m=part.match(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/);
-    if(!m)continue;
-    const v=parseFloat(m[1].includes(',')?m[1].replace(/\./g,'').replace(',','.'):m[1]);
-    const ent=/\b(recebi|entrou|ganhei|me pagou|me pagaram)\b/i.test(part);
-    let d=part.replace(m[0],'').replace(/\b(gastei|paguei|comprei|recebi|reais|real|r\$|de|no|na|com|em|pix|cart[aã]o|d[eé]bito|cr[eé]dito|dinheiro|nubank|bb)\b/gi,' ').replace(/\s+/g,' ').trim();
-    d=d.charAt(0).toUpperCase()+d.slice(1);
-    const f=/pix/i.test(part)?'Pix':/nubank|roxinho/i.test(part)?'Cartão Nubank':/cart[aã]o|cr[eé]dito|\bbb\b/i.test(part)?'Cartão BB':/d[eé]bito/i.test(part)?'Débito':/dinheiro/i.test(part)?'Dinheiro':'Pix';
-    let c=ent?'Recebimentos':'Outros';
-    if(!ent){const L=part.toLowerCase();
-      if(/mercado|feira|padaria|a[cç]ougue/.test(L))c='Mercado';else if(/uber|gasolina|combust|[oô]nibus|99/.test(L))c='Transporte';
-      else if(/luz|[aá]gua|internet|celular|cemig|copasa|claro/.test(L))c='Contas da casa';else if(/aluguel|condom/.test(L))c='Moradia';
-      else if(/ifood|restaurante|lanche|pizza|bar\b|cinema/.test(L))c='Restaurante e lazer';else if(/farm[aá]cia|rem[eé]dio|academia|wellhub|m[eé]dico|tratamento/.test(L))c='Saúde e academia';
-      else if(/igreja|d[ií]zimo|oferta|doa/.test(L))c='Igreja e doações';else if(/claude|supabase|twilio|hostinger|google cloud|agrosyntese/.test(L))c='AgroSyntese';
-      else if(/spotify|netflix|amazon|prime|assinatura/.test(L))c='Assinaturas';}
-    out.push({t:ent?'entrada':'saida',d:d||'Gasto',c,v,dt:todayISO(),f:ent?'Pix':f,p:true});
+function localParse(text,hoje){
+  hoje=hoje||todayISO();
+  const [hy,hm,hd]=hoje.split('-').map(Number);
+  const MES={janeiro:1,fevereiro:2,'março':3,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+  const iso=(y,m,d)=>y+'-'+pad(m)+'-'+pad(d);
+  const rel=n=>{const x=new Date(hy,hm-1,hd+n);return iso(x.getFullYear(),x.getMonth()+1,x.getDate())};
+  const dia=(d,m,y)=>{d=+d;if(d<1||d>31)return null;
+    if(!m){m=hm;y=hy;if(d>hd){m--;if(!m){m=12;y--}}}
+    else{m=+m;if(m<1||m>12)return null;y=y?(+y<100?2000+(+y):+y):(m>hm||(m===hm&&d>hd)?hy-1:hy)}
+    return iso(y,m,d)};
+  // 1) troca datas e valores por marcas, para os números de data não virarem dinheiro
+  const T=[];
+  const marca=(k,v)=>{T.push({k,v});return ' \u0001'+String(T.length-1).replace(/\d/g,c=>'abcdefghij'[c])+'\u0002 '};
+  let s=' '+String(text).replace(/\s+/g,' ')+' ';
+  const MS=Object.keys(MES).join('|');
+  s=s.replace(/\b(?:(?:no|em) )?(?:dia )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/gi,(a,d,m,y)=>{const v=dia(d,m,y);return v?marca('D',v):a});
+  s=s.replace(new RegExp('\\b(?:(?:no|em) )?(?:dia )?(\\d{1,2}) de ('+MS+')(?: de (\\d{4}))?\\b','gi'),(a,d,m,y)=>{const v=dia(d,MES[m.toLowerCase()],y);return v?marca('D',v):a});
+  s=s.replace(/\b(?:(?:no|em) )?dia (\d{1,2})\b/gi,(a,d)=>{const v=dia(d);return v?marca('D',v):a});
+  s=s.replace(/\banteontem\b/gi,()=>marca('D',rel(-2))).replace(/\bontem\b/gi,()=>marca('D',rel(-1))).replace(/\bhoje\b/gi,()=>marca('D',hoje));
+  // números que não são dinheiro (3x, 2 parcelas, 5 kg…)
+  s=s.replace(/\b(\d+) ?(x|vezes|parcelas?|meses|m[eê]s|anos?|dias|horas?|kg|quilos?|litros?|unidades?|pessoas?)\b/gi,a=>marca('X',a));
+  const num=x=>parseFloat(/,/.test(x)?x.replace(/\./g,'').replace(',','.'):/^\d{1,3}(\.\d{3})+$/.test(x)?x.replace(/\./g,''):x);
+  const N='(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
+  const RS='(?:r\\$ ?)?';
+  const REAIS='(?: reais| real| conto)?';
+  s=s.replace(new RegExp(RS+'(\\d+) mil(?: e '+N+')?'+REAIS,'gi'),(a,m,r)=>marca('V',(+m)*1000+(r?num(r):0)));
+  s=s.replace(new RegExp(RS+N+REAIS+' e (\\d{1,2}) centavos?','gi'),(a,r,c)=>marca('V',num(r)+(+c)/100));
+  s=s.replace(new RegExp(RS+'(\\d+) (\\d{2})\\b(?! ?(?:de |\\/|reais e))','gi'),(a,r,c)=>marca('V',+r+(+c)/100));
+  s=s.replace(new RegExp(RS+N+REAIS+'(?![\\d\\u0002])','gi'),(a,r)=>marca('V',num(r)));
+  s=s.replace(/\s+/g,' ');
+  // 2) corta em pedaços, um por valor
+  const partes=s.split(/\u0001([a-j]+)\u0002/);
+  const idx=x=>+x.replace(/[a-j]/g,c=>'abcdefghij'.indexOf(c));
+  const seq=[];let txt='';
+  for(let i=0;i<partes.length;i++){
+    if(i%2===0){txt+=partes[i];continue}
+    const t=T[idx(partes[i])];
+    if(t.k==='V'){seq.push({txt,v:t.v});txt=''}
+    else if(t.k==='D')txt+=' \u0003'+t.v+'\u0003 ';
+    else txt+=' '+t.v+' ';
   }
-  return out;
+  const resto=txt;
+  if(!seq.length)return [];
+  const QUEBRA=/[,.;]| e (?!\d)| tamb[eé]m | depois |\u0003|\b(?:eu|gastei|paguei|comprei|recebi|entrou|tive|ganhei)\b/i;
+  const itens=seq.map(x=>({antes:x.txt,depois:'',v:x.v}));
+  for(let i=0;i<itens.length;i++){
+    const seg=i+1<itens.length?itens[i+1].antes:resto;
+    if(i+1<itens.length){const m=seg.search(QUEBRA);const k=m<0?seg.length:m;itens[i].depois=seg.slice(0,k);itens[i+1].antes=seg.slice(k)}
+    else itens[i].depois=seg;
+  }
+  // 3) cada pedaço vira um lançamento
+  const SW=/^(?:e|a|o|as|os|um|uma|de|do|da|dos|das|no|na|nos|nas|em|com|tem|r\$|reais|real|eu|pelo|pela|pra|pro|para|por|valor|que|foi|mais|ai|aí|l[aá]|n[eé]|ent[aã]o|tamb[eé]m|s[oó]|mesmo)$/i;
+  const limpa=x=>{let w=x.replace(/\u0003[^\u0003]*\u0003/g,' ').replace(/[,.;:!?]+/g,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+    while(w.length&&SW.test(w[0]))w.shift();while(w.length&&SW.test(w[w.length-1]))w.pop();return w.join(' ')};
+  const PAGTO=/\b(?:(?:no|pelo|via|com|em|de|na) )?(?:o )?(?:pix|d[eé]bito(?: autom[aá]tico)?|cr[eé]dito|dinheiro|esp[eé]cie|boleto|cart[aã]o(?: (?:do|de))?(?: (?:nubank|bb|banco do brasil|roxinho))?|nubank|roxinho)\b/gi;
+  const VERBO=/\b(?:(?:eu|a gente) )?(?:tive|teve|tivemos) (?:um |uma )?(?:gasto|despesa)s?\b|\b(?:eu )?(?:gastei|gastamos|paguei|pagamos|comprei|compramos|recebi|recebemos|ganhei)\b|\b(?:entrou|entraram|caiu|guardei|guardamos|investi|apliquei|tirei|transferi)\b/gi;
+  let ultData=null;
+  return itens.map(it=>{
+    const todo=it.antes+' '+it.depois, L=todo.toLowerCase();
+    const ds=[...todo.matchAll(/\u0003([^\u0003]+)\u0003/g)].map(m=>m[1]);
+    if(ds.length)ultData=ds[ds.length-1];
+    const dt=ultData||hoje;
+    const mov=/\b(guardei|guardar|reserva|investi|aplica[cç][aã]o|poupan[cç]a)\b/.test(L);
+    const ent=!mov&&/\b(entrou|entraram|recebi|recebemos|ganhei|me pagou|me pagaram|caiu|vendi|reembolso|sal[aá]rio)\b/.test(L);
+    const fatura=!ent&&!mov&&/\bfatura\b/.test(L);
+    let c;
+    if(mov)c='Reserva e transferências';
+    else if(ent)c=/reembolso/.test(L)?'Reembolso':/sal[aá]rio/.test(L)?'Salário':'Recebimentos';
+    else if(fatura)c='Cartão de crédito';
+    else if(/mercado|feira|padaria|a[cç]ougue|atacad|hortifruti|sacol[aã]o|mercearia/.test(L))c='Mercado';
+    else if(/\buber\b|\b99\b|gasolina|combust|[oô]nibus|passagem|estacionamento|oficina|pneu|posto/.test(L))c='Transporte';
+    else if(/\bluz\b|[aá]gua|internet|celular|cemig|copasa|\bclaro\b|\bg[aá]s\b|botij/.test(L))c='Contas da casa';
+    else if(/aluguel|condom/.test(L))c='Moradia';
+    else if(/ra[cç][aã]o|cachorr|veterin|pet ?shop|banho e tosa/.test(L))c='Pet (cachorro)';
+    else if(/ifood|restaurante|lanche|lanchonete|almo[cç]|janta|pizza|\bbar\b|cinema|sorvete|a[cç]a[ií]|cerveja|churrasco|hamb[uú]rg|marmita|caf[eé]|salgado|pastel|show/.test(L))c='Restaurante e lazer';
+    else if(/farm[aá]cia|drogaria|rem[eé]dio|academia|wellhub|m[eé]dic|consulta|exame|dentista|tratamento|psic[oó]log/.test(L))c='Saúde e academia';
+    else if(/igreja|d[ií]zimo|oferta|doa[cç][aã]o|doei/.test(L))c='Igreja e doações';
+    else if(/claude|supabase|twilio|hostinger|google cloud|agrosyntese|dom[ií]nio|servidor/.test(L))c='AgroSyntese';
+    else if(/spotify|netflix|amazon|prime|assinatura|youtube|google one|google ai|disney|max\b/.test(L))c='Assinaturas';
+    else if(/contador|\bdas\b|imposto|mei\b/.test(L))c='Impostos e contadora';
+    else c='Outros';
+    let f;
+    if(ent||mov)f=/dinheiro|esp[eé]cie/.test(L)?'Dinheiro':'Pix';
+    else if(fatura)f=/d[eé]bito autom/.test(L)?'Débito automático':'Pix';
+    else f=/\bpix\b/.test(L)?'Pix':/nubank|roxinho/.test(L)?'Cartão Nubank':/cart[aã]o|cr[eé]dito|\bbb\b/.test(L)?'Cartão BB':/d[eé]bito autom/.test(L)?'Débito automático':/d[eé]bito/.test(L)?'Débito':/dinheiro|esp[eé]cie/.test(L)?'Dinheiro':/boleto/.test(L)?'Boleto':'Pix';
+    let d;
+    if(fatura)d='Fatura cartão '+(/nubank|roxinho/.test(L)?'Nubank':/\bbb\b|banco do brasil/.test(L)?'BB':'de crédito');
+    else{
+      const sem=todo.replace(PAGTO,' ').replace(/\bque (?:eu )?(?:tinha |tinham )?(?:pegado|pego|peguei|fiz|feito|fechado|fechei)\b/gi,' ').replace(/\b(?:no|na|em) valor\b/gi,' ').replace(/\b(?:em |de )?\d+ ?(?:x|vezes|parcelas?)\b/gi,' ');
+      const vs=[...sem.matchAll(VERBO)];
+      if(vs.length){const u=vs[vs.length-1];const lugar=limpa(sem.slice(0,u.index)),coisa=limpa(sem.slice(u.index+u[0].length));d=coisa?(lugar?coisa+' – '+lugar:coisa):lugar}
+      else d=limpa(sem);
+    }
+    d=(d||(ent?'Entrada':'Gasto')).slice(0,80);d=d.charAt(0).toUpperCase()+d.slice(1);
+    const p=!/\b(vou pagar|tenho que pagar|a pagar|vai vencer|vence|vencimento|vou receber|a receber)\b/.test(L);
+    return {t:mov?'mov':ent?'entrada':'saida',d,c,v:Math.round(it.v*100)/100,dt,f,p};
+  }).filter(x=>x.v>0);
 }
 async function organizar(){
   const text=$('txt').value.trim();if(!text)return;
