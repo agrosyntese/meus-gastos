@@ -171,6 +171,17 @@
     const emCasa = (casa && casa.itens) || {};
     const lugar = (item) => (lugares && lugares[item.id]) || item.onde || 'mercado';
     const prec = precisa(plano, receitas, ciclo === 'semana' ? { semana } : null);
+    // item de 15 em 15 dias (ex.: tomate): a semana par já leva a seguinte; a ímpar não leva
+    if (ciclo === 'semana') {
+      const quinz = (p) => p.id && cat[p.id] && cat[p.id].quinzena;
+      for (const [k, p] of Object.entries(prec)) if (quinz(p) && semana % 2 === 1) delete prec[k];
+      if (semana % 2 === 0) {
+        for (const [k, p] of Object.entries(precisa(plano, receitas, { semana: semana + 1 }))) {
+          if (!quinz(p)) continue;
+          if (prec[k]) prec[k] = Object.assign({}, prec[k], { q: prec[k].q + p.q }); else prec[k] = p;
+        }
+      }
+    }
     const linhas = [];
     const usados = new Set();
     const alvo = {}; // id -> quanto precisa ter (na base do item)

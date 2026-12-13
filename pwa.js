@@ -3,7 +3,7 @@
 // e mantém uma cópia cifrada no aparelho para abrir sem internet. O que você muda num aparelho aparece no outro em segundos.
 (function () {
   'use strict';
-  const VERSAO = 17;
+  const VERSAO = 18;
   const NUVEM = { url: 'https://ptsogcovvqqyteanqmrm.supabase.co', chave: 'sb_publishable_1G4wsVWxbz5pCUzLBtC9cw_83q3G0Hu' }; // chave pública (pode ficar à vista)
   const SAL = 'meus-gastos/v1';
   const K = { senha: 'gs-senha', fila: 'gs-fila', cache: 'gs-cache' };

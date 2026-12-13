@@ -108,3 +108,18 @@ test('lista de sempre: item da semana com quantidade de sempre entra só na comp
   assert.deepEqual(pick(L.montarLista({ ...base, catalogo, ciclo: 'mes' }).feira, 'pao'), { id: 'pao', q: 3, emb: 3, onde: 'mercado' });
   assert.equal(pick(L.montarLista({ ...base, catalogo, ciclo: 'semana', semana: 0 }).feira, 'pao'), undefined);
 });
+
+test('item de 15 em 15 dias: a lista da semana 1 já leva as semanas 1 e 2; a da semana 2 não leva', () => {
+  const catalogo = CAT.map((i) => (i.id === 'tomate' ? { ...i, quinzena: true } : i));
+  const casa = { itens: {} };
+  const plano = JSON.parse(JSON.stringify(PLANO));
+  plano.semanas[1].dias[0].almoco = 'r3'; plano.semanas[1].dias[2].janta = 'r3'; // semana 2 também usa tomate (2x 100 g)
+  const soS1 = L.precisa(plano, RECEITAS, { semana: 0 })['tomate|g'].q;
+  const soS2 = L.precisa(plano, RECEITAS, { semana: 1 })['tomate|g'].q;
+  assert.ok(soS1 > 0 && soS2 > 0);
+  const s1 = L.montarLista({ ...base, plano, catalogo, casa, ciclo: 'semana', semana: 0 }).feira.find((l) => l.id === 'tomate');
+  assert.equal(s1.q, Math.round(soS1 + soS2));
+  assert.equal(L.montarLista({ ...base, plano, catalogo, casa, ciclo: 'semana', semana: 1 }).feira.find((l) => l.id === 'tomate'), undefined);
+  // sem a marca de 15 dias, a semana 2 pede o tomate dela
+  assert.equal(L.montarLista({ ...base, plano, casa, ciclo: 'semana', semana: 1 }).feira.find((l) => l.id === 'tomate').q, Math.round(soS2));
+});
