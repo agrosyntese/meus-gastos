@@ -202,8 +202,8 @@
 
   function validarPlano(plano, receitas) {
     const erros = [];
-    const nome = {};
-    (receitas || []).forEach((r) => { nome[r.id] = r.nome; });
+    const nome = {}, naoCongela = {};
+    (receitas || []).forEach((r) => { nome[r.id] = r.nome; naoCongela[r.id] = r.congela === false; });
     const sem = (plano && plano.semanas) || [];
     if (sem.length !== SEMANAS) erros.push('O plano precisa de ' + SEMANAS + ' semanas (veio com ' + sem.length + ').');
     let anterior = null;
@@ -215,6 +215,7 @@
       dias.forEach((d, i) => {
         for (const ref of [d.almoco, d.janta]) if (!nome[ref]) erros.push(S + ', dia ' + (i + 1) + ': receita desconhecida (' + ref + ').');
         if (d.almoco === d.janta) erros.push(S + ', dia ' + (i + 1) + ': almoço e janta iguais (' + (nome[d.almoco] || d.almoco) + ').');
+        if (geladeiraOuCongelador(i) === 'congelador') for (const ref of new Set([d.almoco, d.janta])) if (naoCongela[ref]) erros.push(S + ', dia ' + (i + 1) + ': ' + nome[ref] + ' não congela e este dia vai para o congelador.');
         seq.push(d.almoco, d.janta);
       });
       for (let i = 1; i + 1 < seq.length; i += 2) {
@@ -237,7 +238,7 @@
   function planoLocal(receitas, op) {
     op = op || {};
     const evitar = new Set(op.evitar || []);
-    const uteis = (receitas || []).filter((r) => r && r.ing && r.ing.length && !evitar.has(r.id));
+    const uteis = (receitas || []).filter((r) => r && r.ing && r.ing.length && r.congela !== false && !evitar.has(r.id));
     if (uteis.length < 8) return null;
     const n = uteis.length;
     const semanas = [];

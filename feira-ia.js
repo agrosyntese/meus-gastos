@@ -131,10 +131,12 @@
           'Formato: {"receita":{"nome":"...","congela":true,"ing":[{"id":"arroz","n":"Arroz","q":80,"base":"g"}],"preparo":["..."]}}\n\nDados:\n' + JSON.stringify(ctx) },
       ];
       const montar = (obj) => (obj && obj.receita ? { receita: limparReceita(obj.receita) } : null);
+      const jaTinha = new Set(logica.validarPlano(plano, receitas).erros);
       const conferir = (res) => {
         const p = JSON.parse(JSON.stringify(plano));
         p.semanas[semana].dias[dia][refeicao] = res.receita.id;
-        return logica.validarPlano(p, [...receitas, res.receita]);
+        const novos = logica.validarPlano(p, [...receitas, res.receita]).erros.filter((e) => !jaTinha.has(e));
+        return { ok: novos.length === 0, erros: novos };
       };
       return pedirConferido(messages, montar, conferir);
     }

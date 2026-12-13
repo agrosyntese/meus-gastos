@@ -226,9 +226,302 @@
     finally { ocupado = false; desenhar(); }
   }
 
-  // ---------- partes das próximas etapas ----------
-  function htmlCardapio() { return '<div class="card"><h3>Cardápio</h3><p class="sub">Em construção.</p></div>'; }
-  function htmlLista() { return '<div class="card"><h3>Lista</h3><p class="sub">Em construção.</p></div>'; }
+  // ---------- Cardápio ----------
+  const OBJETIVOS = ['mais barato', 'mais proteína', 'variar mais', 'mais leve'];
+  let semanaVer = 0, planejando = false, erroPlano = '', objetivos = new Set(), trocando = '';
+  const mesAtual = () => hoje().slice(0, 7);
+  const todasReceitas = () => (E.receitas && E.receitas.lista) || [];
+  const receitaDe = (id) => todasReceitas().find((r) => r.id === id);
+  const podeLocal = () => !!L.planoLocal(todasReceitas(), { mes: mesAtual() });
+  const nomeMes = (m) => { const [a, n] = String(m || mesAtual()).split('-'); return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][+n - 1] + ' de ' + a; };
+
+  function precosPorItem() {
+    const out = {};
+    for (const c of ((E.historico && E.historico.compras) || []).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1))) {
+      for (const it of c.itens || []) {
+        if (!it.id || !(it.preco > 0)) continue;
+        (out[it.id] = out[it.id] || {})[it.onde === 'online' ? 'online' : 'mercado'] = it.preco;
+      }
+    }
+    return out;
+  }
+  const metaMercado = () => (E.ajustes && E.ajustes.meta && +E.ajustes.meta.Mercado) || 800;
+  const ctxIA = (objetivo) => window.FeiraIA.contexto({ objetivo, casa: E.casa, catalogo: cat(), receitas: todasReceitas(), precos: precosPorItem(), metaMercado: metaMercado() });
+
+  function htmlPlanejar() {
+    return '<div class="card"><h3>Planejar o mês</h3><p class="sub">Escolha o objetivo e, se quiser, fale ou escreva um pedido. A IA monta 4 semanas de almoço e janta (14 marmitas por semana) com as receitas e o roteiro do dia de cozinhar.</p>' +
+      '<div class="fe-chips">' + OBJETIVOS.map((o) => '<button class="chip' + (objetivos.has(o) ? ' on' : '') + '" data-obj="' + o + '" aria-pressed="' + objetivos.has(o) + '">' + o + '</button>').join('') + '</div>' +
+      '<div class="fe-bar"><textarea id="feObj" aria-label="Pedido para o mês" placeholder="ex.: quero gastar menos e comer mais peixe"></textarea>' +
+      '<button class="mic" id="feObjMic" aria-label="Falar o objetivo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>' +
+      (erroPlano ? '<div class="fe-warn">' + esc(erroPlano) + '</div>' : '') +
+      '<div class="fe-acts">' + (E.plano ? '<button class="btn" id="fePlanCancelar">Cancelar</button>' : '') +
+      (podeLocal() ? '<button class="btn" id="fePlanLocal">Montar com receitas salvas</button>' : '') +
+      '<button class="btn pri" id="fePlanIA"' + (ocupado ? ' disabled' : '') + '>' + (ocupado ? 'Montando…' : 'Planejar com a IA') + '</button></div></div>';
+  }
+
+  function htmlCardapio() {
+    const P = E.plano;
+    if (!P || !P.semanas || !P.semanas.length || planejando) return htmlPlanejar();
+    const w = Math.min(semanaVer, P.semanas.length - 1);
+    const S = P.semanas[w];
+    let h = '<div class="card"><div class="ch"><h3>Cardápio de ' + esc(nomeMes(P.mes)) + '</h3><button class="btn" id="fePlanNovo">Planejar de novo</button></div>' +
+      (P.objetivo ? '<p class="sub">Objetivo: ' + esc(P.objetivo) + '</p>' : '') +
+      '<div class="fe-chips">' + P.semanas.map((s, i) => '<button class="chip' + (i === w ? ' on' : '') + '" data-sem="' + i + '">Semana ' + (i + 1) + (s.cozinhado ? ' ✓' : '') + '</button>').join('') + '</div>';
+    S.dias.forEach((d, i) => {
+      const lugar = L.geladeiraOuCongelador(i);
+      h += '<div class="fe-row"><span class="nm">Dia ' + (i + 1) + ' <span class="fe-tag ' + lugar + '">' + lugar + '</span></span></div>';
+      for (const [ref, rot] of [['almoco', 'Almoço'], ['janta', 'Janta']]) {
+        const r = receitaDe(d[ref]);
+        const chave = w + ',' + i + ',' + ref;
+        h += '<div class="fe-row" style="border-top:0;padding-top:0"><span class="nm" style="font-weight:400"><small>' + rot + '</small>' + esc(r ? r.nome : '(receita não encontrada)') + '</span>' +
+          '<button class="btn" data-troca="' + chave + '"' + (trocando ? ' disabled' : '') + '>' + (trocando === chave ? 'Trocando…' : 'Trocar') + '</button></div>';
+      }
+    });
+    h += '</div>';
+    // receitas da semana com quantidades para as porções da semana
+    const vezes = {};
+    S.dias.forEach((d) => [d.almoco, d.janta].forEach((id) => { vezes[id] = (vezes[id] || 0) + 1; }));
+    h += '<div class="card"><h3>Receitas da semana ' + (w + 1) + '</h3>';
+    for (const [id, n] of Object.entries(vezes)) {
+      const r = receitaDe(id);
+      if (!r) continue;
+      h += '<details class="fe-row" style="display:block"><summary class="nm">' + esc(r.nome) + ' · ' + n + ' porções' + (r.congela ? '' : ' <span class="fe-tag">não congela</span>') + '</summary>' +
+        (r.ing && r.ing.length ? '<ul>' + r.ing.map((g) => '<li>' + esc(g.n) + ': ' + fmtQ(g.q * n, g.base) + '</li>').join('') + '</ul>' : '<p class="sub">Sem ingredientes ainda (receita antiga). Peça para a IA planejar de novo para completar.</p>') +
+        (r.preparo && r.preparo.length ? '<ol>' + r.preparo.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '') + '</details>';
+    }
+    h += '</div>';
+    if (S.roteiro && S.roteiro.length) h += '<div class="card"><h3>Roteiro do dia de cozinhar</h3><ol>' + S.roteiro.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ol>' +
+      '<p class="sub">Dias 1 a 3 na geladeira; dias 4 a 7 no congelador.</p></div>';
+    h += '<div class="card"><div class="fe-acts" style="margin:0"><span class="sub" style="margin:0;flex:1">Depois de cozinhar, o app tira os ingredientes da semana do "Em casa".</span>' +
+      (S.cozinhado ? '<span class="fe-tag muito">Semana cozinhada</span>' : '<button class="btn pri" id="feCozinhei" data-sem="' + w + '">Cozinhei esta semana</button>') + '</div></div>';
+    return h;
+  }
+
+  async function planejarIA() {
+    const cliente = ia();
+    if (!cliente) { erroPlano = 'Para a IA montar o cardápio, cole a chave do OpenRouter em Ajustes → Feira (IA).'; desenhar(); return; }
+    if (ocupado) return;
+    const txt = ($('feObj') && $('feObj').value.trim()) || '';
+    const objetivo = [...objetivos, txt].filter(Boolean).join('; ');
+    ocupado = true; erroPlano = ''; desenhar();
+    try {
+      const r = await cliente.planejarMes(ctxIA(objetivo));
+      await salvarDoc('receitas', { lista: [...todasReceitas(), ...r.receitas] });
+      await salvarDoc('plano', { mes: mesAtual(), objetivo, semanas: r.plano.semanas });
+      planejando = false; semanaVer = 0;
+      toast('Cardápio do mês pronto.');
+    } catch (e) {
+      erroPlano = e.message + (podeLocal() ? ' Dá para montar com as receitas salvas.' : '');
+    } finally { ocupado = false; desenhar(); }
+  }
+
+  async function planejarLocal() {
+    const txt = ($('feObj') && $('feObj').value.trim()) || '';
+    const objetivo = [...objetivos, txt].filter(Boolean).join('; ');
+    const p = L.planoLocal(todasReceitas(), { mes: mesAtual(), objetivo });
+    if (!p) { toast('Precisa de pelo menos 8 receitas completas salvas.'); return; }
+    await salvarDoc('plano', p);
+    planejando = false; semanaVer = 0; erroPlano = '';
+    toast('Cardápio montado com as receitas salvas.');
+  }
+
+  async function trocar(chave) {
+    const cliente = ia();
+    if (!cliente) { toast('Para trocar prato com a IA, cole a chave em Ajustes → Feira (IA).'); return; }
+    const [w, d, ref] = chave.split(',');
+    trocando = chave; desenhar();
+    try {
+      const r = await cliente.trocarPrato(ctxIA(E.plano.objetivo || ''), E.plano, todasReceitas(), { semana: +w, dia: +d, refeicao: ref });
+      const plano = clone(E.plano);
+      plano.semanas[+w].dias[+d][ref] = r.receita.id;
+      await salvarDoc('receitas', { lista: [...todasReceitas(), r.receita] });
+      await salvarDoc('plano', plano);
+      if (E.lista) await gerarLista(E.lista.tipo, E.lista.semana, true);
+      toast('Prato trocado.');
+    } catch (e) { toast(e.message); }
+    finally { trocando = ''; desenhar(); }
+  }
+
+  async function cozinheiSemana(w) {
+    if (!confirm('Tirar do "Em casa" os ingredientes da semana ' + (w + 1) + '?')) return;
+    const casa = L.cozinhei(E.casa, E.plano, todasReceitas(), w, cat());
+    casa.dt = hoje();
+    const plano = clone(E.plano);
+    plano.semanas[w].cozinhado = true;
+    await salvarDoc('casa', casa);
+    await salvarDoc('plano', plano);
+    toast('Semana ' + (w + 1) + ' marcada como cozinhada.');
+  }
+
+  // ---------- Lista ----------
+  let fechando = null;
+  const linhasDe = () => (E.lista ? [...(E.lista.linhas || []), ...(E.lista.extras || [])] : []);
+  const chaveLinha = (l) => (l.id || 'n:' + L.normalizar(l.n)) + '|' + (l.conferir ? 'c' : '');
+  const semanaAtual = () => Math.min(3, Math.floor((+hoje().slice(8, 10) - 1) / 7));
+  const jaFezMes = () => ((E.historico && E.historico.compras) || []).some((c) => c.tipo === 'mes' && String(c.dt).slice(0, 7) === mesAtual());
+  const linkML = (n) => 'https://lista.mercadolivre.com.br/' + L.normalizar(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  function textoQtd(l) {
+    const item = l.id && itemDe(l.id);
+    if (l.emb && item && item.emb) return l.emb + (l.emb > 1 ? ' embalagens' : ' embalagem') + ' de ' + fmtQ(item.emb, item.base);
+    if (l.emb && item && item.modo === 'nivel') return '1 embalagem';
+    return l.q ? fmtQ(l.q, l.base || (item && item.base)) : '';
+  }
+
+  async function gerarLista(tipo, semana, manter) {
+    const lugares = {};
+    for (const it of cat()) { const l = L.lugarMaisBarato(E.historico, it.id); if (l) lugares[it.id] = l; }
+    const r = L.montarLista({ catalogo: cat(), casa: E.casa, plano: E.plano, receitas: todasReceitas(), ciclo: tipo, semana, lugares });
+    let linhas = [...r.online, ...r.feira].map((l) => ({ id: l.id, n: l.n, q: l.q, base: l.base, emb: l.emb, onde: l.onde, conferir: !!l.conferir }));
+    let extras = [];
+    if (manter && E.lista) {
+      const antes = {};
+      (E.lista.linhas || []).forEach((l) => { antes[chaveLinha(l)] = l; });
+      linhas = linhas.map((l) => { const a = antes[chaveLinha(l)]; return a ? Object.assign(l, { marcado: !!a.marcado, preco: a.preco }) : l; });
+      extras = E.lista.extras || [];
+    }
+    const lista = { tipo, linhas, extras };
+    if (tipo === 'semana') lista.semana = semana;
+    await salvarDoc('lista', lista);
+  }
+
+  function htmlLinha(l, i) {
+    const tag = l.conferir ? ' <span class="fe-tag pouco">conferir quantidade</span>' : '';
+    return '<div class="fe-row"><label class="nm" style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-li="' + i + '"' + (l.marcado ? ' checked' : '') + ' style="width:22px;height:22px">' +
+      '<span>' + esc(l.n) + tag + '<small>' + esc(textoQtd(l)) + '</small></span></label>' +
+      (l.onde === 'online' ? '<a class="btn" href="' + linkML(l.n) + '" target="_blank" rel="noopener">Mercado Livre</a>' : '') +
+      '<input class="fe-in" style="width:110px" type="number" inputmode="decimal" min="0" step="0.01" placeholder="R$" data-lp="' + i + '" value="' + (l.preco != null ? l.preco : '') + '" aria-label="Preço de ' + esc(l.n) + '">' +
+      (l.extra ? '<button class="fe-x" data-lx="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button>' : '') + '</div>';
+  }
+
+  function htmlLista() {
+    const gasto = (E.lanc || []).filter((r) => r.t === 'saida' && r.c === 'Mercado' && String(r.dt || '').slice(0, 7) === mesAtual()).reduce((s, r) => s + (+r.v || 0), 0);
+    const meta = metaMercado();
+    let h = '<div class="card"><div class="ch"><h3>Lista de compras</h3><span class="sub" style="margin:0">Mercado no mês: <b>' + brl(gasto) + '</b> de ' + brl(meta) + '</span></div>' +
+      '<div class="fe-chips"><button class="chip' + (E.lista && E.lista.tipo === 'mes' ? ' on' : '') + '" data-gerar="mes">Compra do mês</button>' +
+      [0, 1, 2, 3].map((w) => '<button class="chip' + (E.lista && E.lista.tipo === 'semana' && E.lista.semana === w ? ' on' : '') + '" data-gerar="semana,' + w + '">Fresco · semana ' + (w + 1) + '</button>').join('') + '</div>';
+    if (!E.lista) {
+      const sugerida = jaFezMes() ? 'semana,' + semanaAtual() : 'mes';
+      h += '<p class="sub">' + (E.plano ? 'Escolha qual compra montar.' : 'Sem cardápio, a lista sai só com o que está acabando em casa. Planeje o mês na parte Cardápio para a lista vir das receitas.') + '</p>' +
+        '<div class="fe-acts"><button class="btn pri" data-gerar="' + sugerida + '">Montar ' + (sugerida === 'mes' ? 'compra do mês' : 'fresco da semana ' + (semanaAtual() + 1)) + '</button></div></div>';
+      return h;
+    }
+    h += '</div>';
+    const todas = linhasDe();
+    const online = [], feira = [];
+    todas.forEach((l, i) => (l.onde === 'online' ? online : feira).push([l, i]));
+    const soma = (arr) => arr.filter(([l]) => l.marcado && +l.preco > 0).reduce((s, [l]) => s + +l.preco, 0);
+    if (online.length) {
+      h += '<div class="card"><h3>Pedir online</h3><p class="sub">Peça antes, para chegar a tempo. O botão abre a busca no Mercado Livre; a compra é feita por você lá.</p>' +
+        online.map(([l, i]) => htmlLinha(l, i)).join('') +
+        '<div class="fe-acts"><span class="sub" style="margin:0">Marcado: ' + brl(soma(online)) + '</span><button class="btn pri" data-fechar="online">Fechar pedido online</button></div></div>';
+    }
+    h += '<div class="card"><h3>' + (E.lista.tipo === 'mes' ? 'Feira do mês' : 'Fresco da semana ' + (E.lista.semana + 1)) + '</h3>' +
+      (feira.length ? feira.map(([l, i]) => htmlLinha(l, i)).join('') : '<p class="sub">Nada para comprar aqui.</p>') +
+      '<div class="fe-bar" style="margin-top:12px"><input class="fe-in" id="feExtra" placeholder="Adicionar item solto" style="flex:1"><button class="btn" id="feExtraOk">Adicionar</button></div>' +
+      '<div class="fe-acts"><span class="sub" style="margin:0">Marcado: ' + brl(soma(feira)) + '</span><button class="btn pri" data-fechar="feira">Fechar feira</button></div></div>';
+    if (fechando) h += htmlFechar(fechando === 'online' ? online : feira);
+    return h;
+  }
+
+  function htmlFechar(arr) {
+    const marcados = arr.filter(([l]) => l.marcado);
+    const soma = marcados.reduce((s, [l]) => s + (+l.preco || 0), 0);
+    const formas = app().FORMAS || ['Pix', 'Débito', 'Dinheiro'];
+    const ultima = (((E.historico && E.historico.compras) || []).slice(-1)[0] || {}).forma || 'Débito';
+    return '<div class="card" id="feFecharCard"><h3>' + (fechando === 'online' ? 'Fechar pedido online' : 'Fechar feira') + '</h3>' +
+      '<p class="sub">' + marcados.length + ' itens marcados. O valor entra em Mercado no Meus gastos.</p>' +
+      '<div class="fe-novo"><label class="sub">' + (fechando === 'online' ? 'Valor dos itens' : 'Total pago') + '<input class="fe-in" id="feTotal" type="number" inputmode="decimal" step="0.01" min="0" value="' + (soma ? Math.round(soma * 100) / 100 : '') + '"></label>' +
+      (fechando === 'online' ? '<label class="sub">Frete<input class="fe-in" id="feFrete" type="number" inputmode="decimal" step="0.01" min="0" value="0"></label>' : '') +
+      '<label class="sub">Forma de pagamento<select class="fe-in" id="feForma">' + formas.map((f) => '<option' + (f === ultima ? ' selected' : '') + '>' + esc(f) + '</option>').join('') + '</select></label></div>' +
+      '<div class="fe-acts"><button class="btn" id="feFecharNao">Cancelar</button><button class="btn pri" id="feFecharOk"' + (ocupado ? ' disabled' : '') + '>Lançar</button></div></div>';
+  }
+
+  async function fecharCompra() {
+    if (ocupado) return;
+    const total = +String($('feTotal').value).replace(',', '.');
+    if (!(total > 0)) { toast('Digite o total pago.'); return; }
+    const frete = $('feFrete') ? +String($('feFrete').value).replace(',', '.') || 0 : 0;
+    const pago = Math.round((total + frete) * 100) / 100; // online: itens + frete
+    const forma = $('feForma').value;
+    const online = fechando === 'online';
+    const todas = linhasDe();
+    const doGrupo = (l) => (l.onde === 'online') === online;
+    const comprados = todas.filter((l) => doGrupo(l) && l.marcado);
+    ocupado = true;
+    const btn = $('feFecharOk'); if (btn) btn.disabled = true;
+    try {
+      const dt = hoje();
+      const d = online ? 'Pedido online' : E.lista.tipo === 'mes' ? 'Feira do mês' : 'Feira da semana ' + (E.lista.semana + 1);
+      const { id: lanc } = await col.add({ t: 'saida', d, c: 'Mercado', v: pago, dt, f: forma, p: true, pg: dt, o: 'feira', ts: Date.now() });
+      const compra = { id: 'c' + Date.now().toString(36), dt, tipo: online ? 'online' : E.lista.tipo, total: pago, frete, forma, lanc,
+        itens: comprados.map((l) => { const o = { n: l.n, q: l.q || l.emb || 1, onde: l.onde }; /* tempero sem embalagem cadastrada conta 1 */ if (l.id) o.id = l.id; if (+l.preco > 0) o.preco = +l.preco; return o; }) };
+      if (!online && E.lista.tipo === 'semana') compra.semana = E.lista.semana;
+      const h = clone(E.historico) || { contagens: [], compras: [] };
+      h.compras = [...(h.compras || []), compra];
+      await salvarDoc('historico', h);
+      const casa = L.entrarCompra(E.casa, compra, cat());
+      casa.dt = casa.dt || dt;
+      await salvarDoc('casa', casa);
+      const lista = clone(E.lista);
+      lista.linhas = (lista.linhas || []).filter((l) => !(doGrupo(l) && l.marcado));
+      lista.extras = (lista.extras || []).filter((l) => !(doGrupo(l) && l.marcado));
+      await salvarDoc('lista', lista);
+      fechando = null;
+      toast(d + ' de ' + brl(pago) + ' lançada em Mercado.');
+    } catch (e) { toast('Não consegui lançar. Tente de novo.'); }
+    finally { ocupado = false; desenhar(); }
+  }
+
+  async function mudarLinha(t) {
+    const lista = clone(E.lista);
+    const n = (lista.linhas || []).length;
+    const pega = (i) => (i < n ? lista.linhas[i] : lista.extras[i - n]);
+    if (t.dataset.li != null) pega(+t.dataset.li).marcado = t.checked;
+    if (t.dataset.lp != null) { const v = t.value === '' ? null : +String(t.value).replace(',', '.'); const l = pega(+t.dataset.lp); if (v == null) delete l.preco; else l.preco = v; if (v > 0) l.marcado = true; }
+    await salvarDoc('lista', lista);
+  }
+
+  // ---------- cliques e mudanças das partes Cardápio e Lista ----------
+  async function cliqueCompras(b) {
+    if (b.dataset.obj) { objetivos.has(b.dataset.obj) ? objetivos.delete(b.dataset.obj) : objetivos.add(b.dataset.obj); b.classList.toggle('on'); b.setAttribute('aria-pressed', objetivos.has(b.dataset.obj)); return; }
+    if (b.id === 'feObjMic') return microfone(b);
+    if (b.id === 'fePlanIA') return planejarIA();
+    if (b.id === 'fePlanLocal') return planejarLocal();
+    if (b.id === 'fePlanNovo') { planejando = true; erroPlano = ''; desenhar(); return; }
+    if (b.id === 'fePlanCancelar') { planejando = false; erroPlano = ''; desenhar(); return; }
+    if (b.dataset.sem != null && b.id !== 'feCozinhei') { semanaVer = +b.dataset.sem; desenhar(); return; }
+    if (b.dataset.troca) return trocar(b.dataset.troca);
+    if (b.id === 'feCozinhei') return cozinheiSemana(+b.dataset.sem);
+    if (b.dataset.gerar) {
+      const [tipo, w] = b.dataset.gerar.split(',');
+      if (E.lista && linhasDe().some((l) => l.marcado) && !confirm('Trocar de lista? O que está marcado nesta lista será perdido.')) return;
+      fechando = null;
+      return gerarLista(tipo, w == null ? undefined : +w, false);
+    }
+    if (b.dataset.fechar) {
+      const grupo = linhasDe().filter((l) => (l.onde === 'online') === (b.dataset.fechar === 'online'));
+      if (!grupo.some((l) => l.marcado)) { toast('Marque o que você comprou.'); return; }
+      fechando = b.dataset.fechar; desenhar();
+      const c = $('feFecharCard'); if (c) c.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (b.id === 'feFecharNao') { fechando = null; desenhar(); return; }
+    if (b.id === 'feFecharOk') return fecharCompra();
+    if (b.id === 'feExtraOk') {
+      const n = $('feExtra').value.trim();
+      if (!n) return;
+      const lista = clone(E.lista);
+      const item = L.acharItem(n, cat());
+      lista.extras = [...(lista.extras || []), { id: item ? item.id : undefined, n: item ? item.n : n.replace(/^./, (c) => c.toUpperCase()), q: 0, emb: 0, onde: item ? item.onde : 'mercado', extra: true }];
+      await salvarDoc('lista', lista);
+      return;
+    }
+    if (b.dataset.lx != null) {
+      const lista = clone(E.lista);
+      lista.extras.splice(+b.dataset.lx - (lista.linhas || []).length, 1);
+      await salvarDoc('lista', lista);
+    }
+  }
   function htmlPrecos() { return '<div class="card"><h3>Preços</h3><p class="sub">Em construção.</p></div>'; }
 
   // ---------- Ajustes: chave da IA ----------
@@ -270,7 +563,7 @@
       if (b.id === 'feSalvarCasa') return salvarCasa();
       if (b.dataset.del != null) { rasc.linhas.splice(+b.dataset.del, 1); desenhar(); return; }
       if (b.dataset.deln != null) { rasc.novos.splice(+b.dataset.deln, 1); desenhar(); return; }
-      if (window.FeiraTela._clique) window.FeiraTela._clique(b, e);
+      return cliqueCompras(b);
     });
     sec.addEventListener('change', (e) => {
       const t = e.target;
@@ -293,7 +586,7 @@
         if (k === 'modo') desenhar();
         return;
       }
-      if (window.FeiraTela._mudou) window.FeiraTela._mudou(t, e);
+      if ((t.dataset.li != null || t.dataset.lp != null) && E.lista) mudarLinha(t);
     });
     sec.addEventListener('input', (e) => { if (e.target.id === 'feTxt') { rasc = rasc || null; } });
   }
@@ -326,7 +619,9 @@
         d.doc(id).onSnapshot((s) => {
           E[k] = s.exists ? s.data() : (k === 'catalogo' ? { itens: [] } : k === 'casa' ? { itens: {} } : k === 'receitas' ? { lista: [] } : k === 'historico' ? { contagens: [], compras: [] } : null);
           if (k === 'cfg') cartaoAjustes();
-          if (!document.activeElement || !$('t-feira').contains(document.activeElement) || k !== 'casa') desenhar();
+          const f = document.activeElement;
+          const digitando = f && $('t-feira').contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName);
+          if (!(digitando && (k === 'casa' || k === 'lista'))) desenhar();
         });
       }
       col.onSnapshot((s) => { E.lanc = s.docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); if (parte === 'lista') desenhar(); });

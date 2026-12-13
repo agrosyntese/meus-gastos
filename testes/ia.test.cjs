@@ -88,6 +88,15 @@ test('trocarPrato devolve uma receita nova que respeita a regra', async () => {
   assert.match(JSON.stringify(f.pedidos[0].corpo.messages), /Frango com arroz/); // diz o que está sendo trocado
 });
 
+test('trocarPrato só olha os erros criados pela troca', async () => {
+  const rec = RECEITAS.map((r) => (r.id === 'r3' ? { ...r, congela: false } : r)); // plano já tinha erro no dia 4
+  const nova = { nome: 'Peixe assado', congela: true, ing: [{ n: 'Peixe', q: 150, base: 'g' }], preparo: ['Asse.'] };
+  const f = falso([{ status: 200, conteudo: JSON.stringify({ receita: nova }) }]);
+  const r = await cliente(f).trocarPrato(ctx, PLANO, rec, { semana: 0, dia: 0, refeicao: 'almoco' });
+  assert.equal(r.receita.nome, 'Peixe assado');
+  assert.equal(f.pedidos.length, 1);
+});
+
 test('lerSobra devolve itens entendidos', async () => {
   const f = falso([{ status: 200, conteudo: JSON.stringify({ itens: [{ n: 'Cúrcuma', nivel: 'muito' }] }) }]);
   assert.deepEqual(await cliente(f).lerSobra('comprei cúrcuma', CAT), [{ n: 'Cúrcuma', nivel: 'muito' }]);

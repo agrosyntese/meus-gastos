@@ -30,6 +30,12 @@ test('repete prato da semana anterior', () => {
   assert.match(erros(p), /Semana 2 repete Frango com arroz da semana 1/);
 });
 
+test('prato que não congela não pode cair nos dias 4–7', () => {
+  const rec = RECEITAS.map((r) => (r.id === 'r3' ? { ...r, congela: false } : r));
+  assert.match(L.validarPlano(PLANO, rec).erros.join(' | '), /Semana 1, dia 4: Omelete com tomate não congela/);
+  assert.equal(L.planoLocal(rec, { mes: '2027-01' }), null); // sobram 7 que congelam
+});
+
 test('receita que não existe e semanas faltando', () => {
   const p = copia(PLANO); p.semanas[0].dias[0].almoco = 'x9';
   assert.match(erros(p), /receita desconhecida/);
