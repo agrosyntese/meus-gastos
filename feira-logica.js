@@ -271,10 +271,10 @@
         continue;
       }
       const taxas = [];
-      for (let i = 1; i < conts.length; i++) {
-        const a = conts[i - 1], b = conts[i];
-        const qa = a.itens && a.itens[item.id], qb = b.itens && b.itens[item.id];
-        if (!qa || !qb || typeof qa.q !== 'number' || typeof qb.q !== 'number') continue;
+      const doItem = conts.filter((c) => c.itens && c.itens[item.id] && typeof c.itens[item.id].q === 'number');
+      for (let i = 1; i < doItem.length; i++) {
+        const a = doItem[i - 1], b = doItem[i];
+        const qa = a.itens[item.id], qb = b.itens[item.id];
         const meio = comps.filter((c) => c.dt > a.dt && c.dt <= b.dt).flatMap((c) => (c.itens || []).filter((x) => x.id === item.id));
         const dias = diasEntre(a.dt, b.dt);
         if (!meio.length || dias <= 0) continue;

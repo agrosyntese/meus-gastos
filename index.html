@@ -230,6 +230,7 @@ body[data-tab]:not([data-tab=mes]) .top{padding-bottom:16px}
   <button class="tab" data-t="din"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2"/><circle cx="16" cy="14.5" r="1.3"/></svg>Dinheiro</button>
   <button class="tab" data-t="ano"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Ano</button>
   <button class="tab" data-t="mail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>E-mail</button>
+  <button class="tab" data-t="feira" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18l-2 10H5z"/><path d="M8 10l4-6 4 6"/></svg>Feira</button>
   <button class="tab" data-t="cfg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</button>
 </div></nav>
 
@@ -350,6 +351,7 @@ body[data-tab]:not([data-tab=mes]) .top{padding-bottom:16px}
   </div>
 </section>
 
+<section id="t-feira" hidden></section>
 <section id="t-cfg" hidden>
   <div class="grid2">
     <div class="card">
@@ -419,6 +421,7 @@ const curYM=()=>Y+'-'+pad(M+1);
 const isCard=r=>r.t==='saida'&&/^Cartão/.test(r.f||'')&&r.c!=='Cartão de crédito';
 const dBR=s=>s?s.slice(8,10)+'/'+s.slice(5,7):'';
 
+window.gsApp={FORMAS,toast:t=>toast(t),brl:v=>brl(v)}; // para a aba Feira (feira-tela.js)
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),2600)}
 
 /* ---------- números do mês ---------- */
@@ -782,7 +785,8 @@ $('fixas').onclick=async()=>{
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
   tab=b.dataset.t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
   document.body.dataset.tab=tab;window.scrollTo(0,0);
-  for(const k of ['mes','mail','ano','din','cfg'])$('t-'+k).hidden=k!==tab;
+  for(const k of ['mes','mail','ano','din','feira','cfg'])$('t-'+k).hidden=k!==tab;
+  if(tab==='feira'&&window.FeiraTela)FeiraTela.mostrar();
   if(tab==='ano')renderYear();
   if(tab==='din')renderDin();
   if(tab==='cfg'){cfgDraft=null;renderCfg()}
@@ -1148,5 +1152,8 @@ window.claude&&claude.use('dictation').then(d=>{
 });
 }
 </script>
+<script src="feira-logica.js?v=11"></script>
+<script src="feira-ia.js?v=11"></script>
+<script src="feira-tela.js?v=11"></script>
 </body>
 </html>

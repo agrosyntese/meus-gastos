@@ -47,6 +47,12 @@ test('consumo por mês com duas contagens e compra no meio', () => {
   assert.equal(L.consumo(h, require('./catalogo-exemplo.cjs')).arroz.porMes, 2000);
 });
 
+test('contagem no meio que não fala do item não atrapalha', () => {
+  const h = { contagens: [{ dt: '2026-12-01', itens: { arroz: { q: 1000 } } }, { dt: '2026-12-10', itens: { feijao: { q: 500 } } }, { dt: '2026-12-31', itens: { arroz: { q: 1000 } } }],
+    compras: [{ dt: '2026-12-05', itens: [{ id: 'arroz', q: 2000 }] }] };
+  assert.equal(L.consumo(h, require('./catalogo-exemplo.cjs')).arroz.porMes, 2000);
+});
+
 test('sem par de contagens não inventa consumo', () => {
   const h = { contagens: [{ dt: '2026-12-01', itens: { arroz: { q: 1000 } } }], compras: [{ dt: '2026-12-05', itens: [{ id: 'arroz', q: 2000 }] }] };
   assert.equal((L.consumo(h, require('./catalogo-exemplo.cjs')).arroz || {}).porMes, undefined);
