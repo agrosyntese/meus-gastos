@@ -78,7 +78,7 @@
       '.fe-tag.pouco{background:#fff1d6;color:#8a5a00}.fe-tag.acabou{background:#ffe1db;color:var(--coralink)}.fe-tag.muito{background:var(--lime);color:var(--g)}',
       '.fe-tag.congelador{background:#e3eefc;color:#1d4f91}.fe-tag.geladeira{background:var(--lime);color:var(--g)}',
       '.fe-warn{background:#fff6e8;border:1px solid #f3d9a8;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}',
-      '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}',
+      '.fe-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;width:100%}.fe-ed{flex-wrap:nowrap;align-items:flex-start}.fe-ed .fe-novo{flex:1;min-width:0;grid-template-columns:1fr 1fr}.fe-ed .fe-novo>input{grid-column:1/-1}.fe-ed .fe-novo select.fe-in{max-width:none}.fe-ed .fe-qc{display:flex}.fe-ed .fe-qc .fe-q{flex:1;width:auto;min-width:0}.fe-ed .fe-qc .fe-u{flex:0 0 76px;max-width:none}',
       '.fe-grupo{font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}',
       '.fe-cfg label{display:block;font-size:14px;color:var(--mut);margin-top:10px}.fe-cfg .fe-in{width:100%;margin-top:4px}',
     ].join('\n');
@@ -121,18 +121,26 @@
     if (rasc.editando) h += '<p class="sub">Mude a quantidade ou o nível, ou toque × para tirar o item da lista.</p>';
     else if (rasc.texto) h += '<p class="sub">Você disse: "' + esc(rasc.texto) + '"</p>';
     rasc.linhas.forEach((l, i) => {
-      const item = itemDe(l.id) || l;
+      const item0 = itemDe(l.id) || l;
+      const item = Object.assign({}, item0, { modo: modoDe(l) });
       const ctl = item.modo === 'nivel' ? campoNivel(i, l) : campoQ(i, l, item);
+      if (rasc.editando) {
+        // no Editar: dá para mudar o nome do item e o jeito de contar (quantidade ou muito/pouco/acabou)
+        h += '<div class="fe-row fe-ed"><span class="fe-novo"><input class="fe-in" data-i="' + i + '" data-k="nome" value="' + esc(l.n) + '" aria-label="Nome do item">' +
+          '<select class="fe-in" data-i="' + i + '" data-k="modo" aria-label="Como contar ' + esc(l.n) + '"><option value="qtd"' + (item.modo !== 'nivel' ? ' selected' : '') + '>Quantidade</option><option value="nivel"' + (item.modo === 'nivel' ? ' selected' : '') + '>Muito/pouco/acabou</option></select>' +
+          ctl + '</span><button class="fe-x" data-del="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button></div>';
+        return;
+      }
       h += '<div class="fe-row"><span class="nm">' + esc(l.n) + (l.texto ? '<small>você disse: "' + esc(l.texto) + '"' + (l.q == null && item.modo !== 'nivel' ? ' — diga a quantidade' : '') + '</small>' : '') + '</span>' + ctl +
         '<button class="fe-x" data-del="' + i + '" aria-label="Tirar ' + esc(l.n) + '">×</button></div>';
     });
     rasc.novos.forEach((nv, i) => {
-      h += '<div class="fe-row"><span class="nm">Novo no catálogo<small>você disse: "' + esc(nv.texto) + '"</small></span>' +
+      h += '<div class="fe-row"><span class="nm">' + (nv.manual ? 'Item novo<small>escreva o nome e quanto tem</small>' : 'Novo no catálogo<small>você disse: "' + esc(nv.texto) + '"</small>') + '</span>' +
         '<div class="fe-novo">' +
-        '<input class="fe-in" data-n="' + i + '" data-k="n" value="' + esc(nv.n) + '" aria-label="Nome do item">' +
+        '<input class="fe-in" data-n="' + i + '" data-k="n" value="' + esc(nv.n) + '" placeholder="Nome (ex.: queijo)" aria-label="Nome do item">' +
         '<select class="fe-in" data-n="' + i + '" data-k="modo" aria-label="Como contar"><option value="qtd"' + (nv.modo === 'qtd' ? ' selected' : '') + '>Conta por quantidade</option><option value="nivel"' + (nv.modo === 'nivel' ? ' selected' : '') + '>Muito/pouco/acabou</option></select>' +
         (nv.modo === 'nivel' ? campoNivel('n' + i, nv).replace(/data-i="n(\d+)"/, 'data-n="$1"') :
-          '<input class="fe-in" type="number" inputmode="decimal" min="0" step="any" data-n="' + i + '" data-k="q" value="' + (nv.qd == null ? '' : nv.qd) + '" aria-label="Quantidade">' +
+          '<input class="fe-in" type="number" inputmode="decimal" min="0" step="any" data-n="' + i + '" data-k="q" value="' + (nv.qd == null ? '' : nv.qd) + '" placeholder="Quanto tem" aria-label="Quantidade">' +
           '<select class="fe-in" data-n="' + i + '" data-k="un" aria-label="Unidade">' + ['kg', 'g', 'L', 'ml', 'un'].map((u) => '<option' + (nv.un === u ? ' selected' : '') + '>' + u + '</option>').join('') + '</select>') +
         '<select class="fe-in" data-n="' + i + '" data-k="onde" aria-label="Onde compro"><option value="mercado"' + (nv.onde !== 'online' ? ' selected' : '') + '>Compro no mercado</option><option value="online"' + (nv.onde === 'online' ? ' selected' : '') + '>Compro online</option></select>' +
         '<select class="fe-in" data-n="' + i + '" data-k="ciclo" aria-label="Quando compro"><option value="mes"' + (nv.ciclo !== 'semana' ? ' selected' : '') + '>Compra do mês</option><option value="semana"' + (nv.ciclo === 'semana' ? ' selected' : '') + '>Fresco da semana</option></select>' +
@@ -141,6 +149,7 @@
     if (!rasc.linhas.length && !rasc.novos.length && !rasc.lendo) h += '<p class="sub">' + (rasc.editando ? 'Nada na lista. Salve para deixar a casa vazia.' : 'Não entendi nenhum item. Tente falar de novo.') + '</p>';
     if (rasc.aviso) h += '<div class="fe-warn">' + esc(rasc.aviso) + '</div>';
     if (rasc.lendo) h += '<p class="sub">A IA está entendendo o que você falou…</p>';
+    if (!rasc.lendo) h += '<div class="fe-acts" style="justify-content:flex-start"><button class="btn" id="feAddItem">+ Adicionar item</button></div>';
     h += '<div class="fe-acts"><button class="btn" id="feDescartar">Descartar</button><button class="btn pri" id="feSalvarCasa"' + ((rasc.linhas.length || rasc.novos.length || rasc.editando) && !rasc.lendo ? '' : ' disabled') + '>' + (rasc.editando ? 'Salvar alterações' : 'Salvar contagem') + '</button></div>';
     return h;
   }
@@ -148,10 +157,10 @@
   function htmlEmCasa() {
     const itens = (E.casa && E.casa.itens) || {};
     const ids = Object.keys(itens).filter((id) => itemDe(id));
-    if (!ids.length) return '<div class="card"><h3>Em casa agora</h3><p class="sub" style="margin-top:8px">Ainda vazio. Fale o que tem na despensa e na geladeira.</p></div>';
+    if (!ids.length) return '<div class="card"><div class="ch"><h3>Em casa agora</h3><button class="btn" id="feCasaAdd">+ Adicionar</button></div><p class="sub" style="margin-top:8px">Ainda vazio. Fale o que tem na despensa e na geladeira, ou adicione escrevendo.</p></div>';
     const grupos = {};
     ids.forEach((id) => { const it = itemDe(id); (grupos[it.cat || 'outros'] = grupos[it.cat || 'outros'] || []).push(it); });
-    let h = '<div class="card"><div class="ch"><h3>Em casa agora</h3><button class="btn" id="feCasaEditar">Editar</button></div>';
+    let h = '<div class="card"><div class="ch"><h3>Em casa agora</h3><span><button class="btn" id="feCasaAdd">+ Adicionar</button> <button class="btn" id="feCasaEditar">Editar</button></span></div>';
     Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt')).forEach((g) => {
       h += '<div class="fe-grupo">' + esc(g) + '</div>';
       grupos[g].sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((it) => {
@@ -222,7 +231,16 @@
   }
 
   // "Editar" na lista de casa: abre tudo o que tem em casa na mesma conferência, para mudar ou tirar
-  function editarCasa() {
+  const modoDe = (l) => l.modo || (itemDe(l.id) || l).modo;
+  const novoManual = () => ({ n: '', texto: '', modo: 'qtd', un: 'kg', onde: 'mercado', ciclo: 'mes', nivel: 'muito', manual: true });
+  function adicionarItem() {
+    if (!rasc) editarCasa(true);
+    rasc.novos.push(novoManual());
+    desenhar();
+    const campos = document.querySelectorAll('#t-feira [data-k="n"]');
+    if (campos.length) campos[campos.length - 1].focus();
+  }
+  function editarCasa(semDesenhar) {
     const itens = (E.casa && E.casa.itens) || {};
     rasc = { texto: '', linhas: [], novos: [], aviso: '', editando: true };
     cat().slice().sort((a, b) => a.n.localeCompare(b.n, 'pt')).forEach((item) => {
@@ -230,16 +248,17 @@
       if (!v) return;
       rasc.linhas.push({ id: item.id, n: item.n, q: typeof v.q === 'number' ? v.q : null, nivel: v.nivel });
     });
-    desenhar();
+    if (semDesenhar !== true) desenhar();
   }
 
   async function salvarCasa() {
     if (ocupado) { toast('Salvando, espere um instante.'); return; }
     if (!rasc || rasc.lendo) { toast('Espere a IA terminar de ler.'); return; }
     for (const l of rasc.linhas) {
-      const item = itemDe(l.id);
-      if (item.modo !== 'nivel' && typeof l.q !== 'number') { toast('Falta a quantidade de ' + item.n + '.'); return; }
-      if (item.modo === 'nivel' && !NIVEIS.some(([v]) => v === l.nivel)) { toast('Diga quanto tem de ' + item.n + '.'); return; }
+      const nome = String(l.n || '').trim();
+      if (!nome) { toast('Dê um nome ao item.'); return; }
+      if (modoDe(l) !== 'nivel' && typeof l.q !== 'number') { toast('Falta a quantidade de ' + nome + '.'); return; }
+      if (modoDe(l) === 'nivel' && !NIVEIS.some(([v]) => v === l.nivel)) { toast('Diga quanto tem de ' + nome + '.'); return; }
     }
     for (const nv of rasc.novos) {
       if (!String(nv.n || '').trim()) { toast('Dê um nome ao item novo.'); return; }
@@ -249,7 +268,14 @@
     try {
       const catalogo = clone(cat());
       const contados = {};
+      let mudouCat = rasc.novos.length > 0;
       for (const nv of rasc.novos) {
+        // nome igual a um item que já existe: conta nele em vez de criar outro
+        const igual = catalogo.find((i) => L.normalizar(i.n) === L.normalizar(nv.n));
+        if (igual) {
+          contados[igual.id] = igual.modo === 'nivel' ? { nivel: nv.modo === 'nivel' ? nv.nivel || 'muito' : (+nv.qd > 0 ? 'muito' : 'acabou') } : (nv.modo === 'nivel' ? { q: 0 } : L.paraBase(+nv.qd, nv.un, igual) || { q: 0 });
+          continue;
+        }
         let id = slug(nv.n), k = 2;
         while (catalogo.some((i) => i.id === id)) id = slug(nv.n) + '-' + k++;
         const base = nv.modo === 'nivel' ? 'g' : nv.un === 'L' || nv.un === 'ml' ? 'ml' : nv.un === 'un' ? 'un' : 'g';
@@ -258,10 +284,14 @@
         contados[id] = nv.modo === 'nivel' ? { nivel: nv.nivel || 'muito' } : L.paraBase(+nv.qd, nv.un, item) || { q: 0 };
       }
       for (const l of rasc.linhas) {
-        const item = itemDe(l.id);
-        contados[l.id] = item.modo === 'nivel' ? { nivel: l.nivel || 'muito' } : { q: l.q };
+        const modo = modoDe(l);
+        contados[l.id] = modo === 'nivel' ? { nivel: l.nivel || 'muito' } : { q: l.q };
+        // nome ou jeito de contar mudado no Editar vale para o catálogo
+        const noCat = catalogo.find((i) => i.id === l.id);
+        const nome = String(l.n || '').trim().replace(/^./, (c) => c.toUpperCase());
+        if (noCat && (noCat.n !== nome || noCat.modo !== modo)) { noCat.n = nome; noCat.modo = modo; mudouCat = true; }
       }
-      if (rasc.novos.length) await salvarDoc('catalogo', { itens: catalogo });
+      if (mudouCat) await salvarDoc('catalogo', { itens: catalogo });
       // edição troca a lista inteira (o que foi tirado sai); contagem nova só soma/atualiza os itens falados
       const casa = { dt: hoje(), itens: rasc.editando ? contados : Object.assign({}, clone((E.casa && E.casa.itens) || {}), contados) };
       await salvarDoc('casa', casa);
@@ -663,6 +693,7 @@
       if (b.id === 'feDescartar') { rasc = null; desenhar(); return; }
       if (b.id === 'feSalvarCasa') return salvarCasa();
       if (b.id === 'feCasaEditar') return editarCasa();
+      if (b.id === 'feCasaAdd' || b.id === 'feAddItem') return adicionarItem();
       if (b.dataset.del != null) { rasc.linhas.splice(+b.dataset.del, 1); desenhar(); return; }
       if (b.dataset.deln != null) { rasc.novos.splice(+b.dataset.deln, 1); desenhar(); return; }
       return cliqueCompras(b);
@@ -670,7 +701,9 @@
     sec.addEventListener('change', (e) => {
       const t = e.target;
       if (t.dataset.i != null && rasc) {
-        const l = rasc.linhas[+t.dataset.i], item = itemDe(l.id);
+        const l = rasc.linhas[+t.dataset.i], item = Object.assign({}, itemDe(l.id), { modo: modoDe(l) });
+        if (t.dataset.k === 'nome') { l.n = t.value; return; }
+        if (t.dataset.k === 'modo') { l.modo = t.value; if (t.value === 'nivel') { l.q = null; } else { l.nivel = undefined; } desenhar(); return; }
         if (t.dataset.k === 'nivel') l.nivel = t.value;
         else {
           const row = t.closest('.fe-row');
