@@ -1,0 +1,72 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../feira-logica.js');
+const CAT = require('./catalogo-exemplo.cjs');
+const { RECEITAS, PLANO } = require('./plano-exemplo.cjs');
+
+const CASA = { dt: '2026-12-01', itens: {
+  arroz: { q: 500 }, frango: { q: 0 }, ovo: { q: 10 }, tomate: { q: 0 },
+  sal: { nivel: 'muito' }, oleo: { nivel: 'pouco' }, cominho: { nivel: 'acabou' } } };
+const base = { catalogo: CAT, casa: CASA, plano: PLANO, receitas: RECEITAS };
+const pick = (linhas, id) => { const l = linhas.find((x) => x.id === id); return l && { id: l.id, q: l.q, emb: l.emb, onde: l.onde }; };
+
+test('precisa soma as porções do mês e da semana', () => {
+  assert.equal(L.precisa(PLANO, RECEITAS)['arroz|g'].q, 1600);      // r1 8x + r5 8x, 100 g cada
+  assert.equal(L.precisa(PLANO, RECEITAS, { semana: 0 })['tomate|g'].q, 300); // r3 3x na semana 1
+});
+
+test('compra do mês desconta o que tem e arredonda para o pacote', () => {
+  const l = L.montarLista({ ...base, ciclo: 'mes' });
+  assert.deepEqual(pick(l.feira, 'arroz'), { id: 'arroz', q: 2000, emb: 1, onde: 'mercado' });   // 1600-500=1100 → 1 pacote
+  assert.deepEqual(pick(l.feira, 'frango'), { id: 'frango', q: 4000, emb: 4, onde: 'mercado' }); // 3800 → 4 kg
+  assert.deepEqual(pick(l.feira, 'ovo'), { id: 'ovo', q: 36, emb: 3, onde: 'mercado' });         // 46-10=36 → 3 dúzias
+  assert.equal(pick(l.feira, 'tomate'), undefined);                                             // tomate é da semana
+});
+
+test('fresco só da semana pedida', () => {
+  assert.deepEqual(pick(L.montarLista({ ...base, ciclo: 'semana', semana: 0 }).feira, 'tomate'), { id: 'tomate', q: 300, emb: 0, onde: 'mercado' });
+  assert.equal(pick(L.montarLista({ ...base, ciclo: 'semana', semana: 1 }).feira, 'tomate'), undefined);
+  assert.equal(pick(L.montarLista({ ...base, ciclo: 'semana', semana: 0 }).feira, 'arroz'), undefined);
+});
+
+test('tempero nunca vira 3 kg: só 1 embalagem quando pouco/acabou', () => {
+  const l = L.montarLista({ ...base, ciclo: 'mes' });
+  assert.deepEqual(pick(l.online, 'cominho'), { id: 'cominho', q: 0, emb: 1, onde: 'online' });
+  assert.deepEqual(pick(l.feira, 'oleo'), { id: 'oleo', q: 900, emb: 1, onde: 'mercado' });
+  assert.equal(pick(l.feira, 'sal'), undefined);   // muito em casa
+});
+
+test('online vai para a parte online; lugares troca', () => {
+  assert.equal(pick(L.montarLista({ ...base, ciclo: 'mes' }).online, 'paprica').emb, 1); // sem registro e a receita usa
+  const l = L.montarLista({ ...base, ciclo: 'mes', lugares: { paprica: 'mercado' } });
+  assert.equal(pick(l.online, 'paprica'), undefined);
+  assert.equal(pick(l.feira, 'paprica').onde, 'mercado');
+});
+
+test('unidade que não bate vira conferir', () => {
+  const rec = RECEITAS.map((r) => (r.id === 'r7' ? { ...r, ing: [{ id: 'ovo', n: 'ovo', q: 50, base: 'g' }] } : r));
+  const l = L.montarLista({ ...base, receitas: rec, ciclo: 'mes' });
+  const ovoG = l.feira.find((x) => x.id === 'ovo' && x.conferir);
+  assert.ok(ovoG, 'linha de ovo para conferir');
+  assert.equal(ovoG.base, 'g');
+});
+
+test('ingrediente fora do catálogo entra na semana', () => {
+  const l = L.montarLista({ ...base, ciclo: 'semana', semana: 1 });
+  const c = l.feira.find((x) => x.n === 'Cúrcuma');
+  assert.deepEqual({ q: c.q, onde: c.onde, emb: c.emb }, { q: 4, onde: 'mercado', emb: 0 }); // r6 é B: 4x
+  assert.equal(L.montarLista({ ...base, ciclo: 'mes' }).feira.find((x) => x.n === 'Cúrcuma'), undefined);
+});
+
+test('cozinhei tira a semana da casa e não fica negativo', () => {
+  const casa = { dt: '2026-12-01', itens: { arroz: { q: 1000 }, tomate: { q: 100 }, sal: { nivel: 'muito' } } };
+  const depois = L.cozinhei(casa, PLANO, RECEITAS, 0);
+  assert.deepEqual(depois.itens, { arroz: { q: 600 }, tomate: { q: 0 }, sal: { nivel: 'muito' } });
+  assert.equal(casa.itens.arroz.q, 1000); // não muda o original
+});
+
+test('entrarCompra soma e nível comprado vira muito', () => {
+  const casa = { itens: { arroz: { q: 500 }, cominho: { nivel: 'acabou' } } };
+  const depois = L.entrarCompra(casa, { itens: [{ id: 'arroz', q: 2000 }, { id: 'cominho', q: 0 }, { n: 'Pão', q: 1 }, { id: 'frango', q: 1000 }] }, CAT);
+  assert.deepEqual(depois.itens, { arroz: { q: 2500 }, cominho: { nivel: 'muito' }, frango: { q: 1000 } });
+});

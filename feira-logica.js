@@ -99,7 +99,105 @@
     return out;
   }
 
-  const L = { normalizar, paraBase, acharItem, lerFala };
+  // ---------- o que as receitas pedem ----------
+  const clonar = (o) => JSON.parse(JSON.stringify(o == null ? null : o));
+  const chaveIng = (g) => (g.id || 'n:' + normalizar(g.n)) + '|' + g.base;
+
+  // Soma os ingredientes (por porção) de cada refeição do plano; semana = 0..3 ou todas.
+  function precisa(plano, receitas, op) {
+    const s0 = op && op.semana != null ? op.semana : null;
+    const porId = {};
+    (receitas || []).forEach((r) => { porId[r.id] = r; });
+    const out = {};
+    ((plano && plano.semanas) || []).forEach((sem, w) => {
+      if (s0 != null && w !== s0) return;
+      (sem.dias || []).forEach((d) => [d.almoco, d.janta].forEach((rid) => {
+        const r = porId[rid];
+        if (!r) return;
+        for (const g of r.ing || []) {
+          const k = chaveIng(g);
+          const o = out[k] || (out[k] = { id: g.id, n: g.n, q: 0, base: g.base });
+          o.q += +g.q || 0;
+        }
+      }));
+    });
+    return out;
+  }
+
+  function ordenar(linhas) {
+    return linhas.sort((a, b) => String(a.cat || '').localeCompare(String(b.cat || ''), 'pt') || String(a.n).localeCompare(String(b.n), 'pt'));
+  }
+
+  // Lista de compras: ciclo 'mes' (o que dura, 4 semanas) ou 'semana' (fresco da semana N).
+  function montarLista({ catalogo, casa, plano, receitas, ciclo, semana, lugares }) {
+    const cat = {};
+    (catalogo || []).forEach((i) => { cat[i.id] = i; });
+    const emCasa = (casa && casa.itens) || {};
+    const lugar = (item) => (lugares && lugares[item.id]) || item.onde || 'mercado';
+    const prec = precisa(plano, receitas, ciclo === 'semana' ? { semana } : null);
+    const linhas = [];
+    const usados = new Set();
+    for (const p of Object.values(prec)) {
+      const item = p.id && cat[p.id];
+      if (!item) {
+        if (ciclo === 'semana') linhas.push({ n: p.n, q: Math.round(p.q), base: p.base, emb: 0, onde: 'mercado', cat: 'outros' });
+        continue;
+      }
+      if (item.ciclo !== ciclo) continue;
+      if (item.modo === 'nivel') { usados.add(item.id); continue; }
+      if (p.base !== item.base) {
+        linhas.push({ id: item.id, n: item.n, q: Math.round(p.q), base: p.base, emb: 0, onde: lugar(item), cat: item.cat, conferir: true });
+        continue;
+      }
+      const tem = (emCasa[item.id] && +emCasa[item.id].q) || 0;
+      const falta = Math.max(0, p.q - tem);
+      if (falta <= 0) continue;
+      const emb = item.emb ? Math.ceil(falta / item.emb) : 0;
+      linhas.push({ id: item.id, n: item.n, q: item.emb ? emb * item.emb : Math.round(falta), base: item.base, emb, onde: lugar(item), cat: item.cat });
+    }
+    // itens de nível (temperos, óleo…): nunca pela quantidade da receita, só 1 embalagem quando falta
+    for (const item of catalogo || []) {
+      if (item.modo !== 'nivel' || item.ciclo !== ciclo) continue;
+      const c = emCasa[item.id];
+      const comprar = c ? c.nivel === 'pouco' || c.nivel === 'acabou' : usados.has(item.id);
+      if (comprar) linhas.push({ id: item.id, n: item.n, q: item.emb || 0, base: item.base, emb: 1, onde: lugar(item), cat: item.cat });
+    }
+    ordenar(linhas);
+    return { feira: linhas.filter((l) => l.onde !== 'online'), online: linhas.filter((l) => l.onde === 'online') };
+  }
+
+  // Tira da casa o que as receitas da semana usaram (sem ficar negativo; nível não muda).
+  function cozinhei(casa, plano, receitas, semana, catalogo) {
+    const nova = clonar(casa) || { itens: {} };
+    nova.itens = nova.itens || {};
+    const cat = {};
+    (catalogo || []).forEach((i) => { cat[i.id] = i; });
+    for (const p of Object.values(precisa(plano, receitas, { semana }))) {
+      const atual = p.id && nova.itens[p.id];
+      if (!atual || typeof atual.q !== 'number') continue;
+      if (cat[p.id] && cat[p.id].base !== p.base) continue;
+      atual.q = Math.max(0, atual.q - p.q);
+    }
+    return nova;
+  }
+
+  // Soma à casa o que foi comprado; item de nível comprado vira "muito".
+  function entrarCompra(casa, compra, catalogo) {
+    const nova = clonar(casa) || { itens: {} };
+    nova.itens = nova.itens || {};
+    const cat = {};
+    (catalogo || []).forEach((i) => { cat[i.id] = i; });
+    for (const it of (compra && compra.itens) || []) {
+      const item = it.id && cat[it.id];
+      if (!item) continue;
+      if (item.modo === 'nivel') { nova.itens[item.id] = { nivel: 'muito' }; continue; }
+      const atual = nova.itens[item.id];
+      nova.itens[item.id] = { q: ((atual && +atual.q) || 0) + (+it.q || 0) };
+    }
+    return nova;
+  }
+
+  const L = { normalizar, paraBase, acharItem, lerFala, precisa, montarLista, cozinhei, entrarCompra };
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
   else raiz.FeiraLogica = L;
 })(typeof window !== 'undefined' ? window : globalThis);
